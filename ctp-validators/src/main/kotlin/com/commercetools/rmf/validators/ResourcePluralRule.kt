@@ -11,8 +11,16 @@ class ResourcePluralRule(severity: RuleSeverity, options: List<RuleOption>? = nu
     private val exclude: List<String> =
         (options?.filter { ruleOption -> ruleOption.type.lowercase(Locale.getDefault()) == RuleOptionType.EXCLUDE.toString() }?.map { ruleOption -> ruleOption.value }?.plus("") ?: defaultExcludes)
 
+    private val actionVerbs: List<String> =
+        (options?.filter { ruleOption -> ruleOption.type.lowercase(Locale.getDefault()) == RuleOptionType.ACTION_VERB.toString() }?.map { ruleOption -> ruleOption.value }
+            ?: emptyList())
+
     override fun caseResource(resource: Resource): List<Diagnostic> {
         val validationResults: MutableList<Diagnostic> = ArrayList()
+
+        val category = ResourceClassifier.classify(resource, actionVerbs)
+        if (category != ResourceCategory.COLLECTION) return emptyList()
+
         val resourcePathName = resource.resourcePathName
         val pluralName = English.plural(English.singular(resourcePathName))
         if (exclude.contains(resourcePathName).not() && pluralName != resourcePathName) {
@@ -22,7 +30,7 @@ class ResourcePluralRule(severity: RuleSeverity, options: List<RuleOption>? = nu
     }
 
     companion object : ValidatorFactory<ResourcePluralRule> {
-        private val defaultExcludes by lazy { listOf("", "inventory", "login", "me", "import", "in-store") }
+        private val defaultExcludes by lazy { listOf("", "inventory") }
 
         @JvmStatic
         override fun create(options: List<RuleOption>?): ResourcePluralRule {
