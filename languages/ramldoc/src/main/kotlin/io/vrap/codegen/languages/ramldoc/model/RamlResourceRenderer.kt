@@ -5,6 +5,7 @@ import io.vrap.codegen.languages.extensions.isSuccessfull
 import io.vrap.codegen.languages.extensions.resource
 import io.vrap.codegen.languages.extensions.toRequestName
 import io.vrap.codegen.languages.ramldoc.extensions.*
+import io.vrap.rmf.codegen.firstUpperCase
 import io.vrap.rmf.codegen.io.TemplateFile
 import io.vrap.rmf.codegen.rendering.ResourceRenderer
 import io.vrap.rmf.codegen.rendering.utils.escapeAll
@@ -20,9 +21,27 @@ import io.vrap.rmf.raml.model.responses.Response
 import io.vrap.rmf.raml.model.security.SecuredBy
 import io.vrap.rmf.raml.model.types.*
 import io.vrap.rmf.raml.model.util.StringCaseFormat
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
 import java.util.*
 
-class RamlResourceRenderer constructor(val api: Api, val vrapTypeProvider: VrapTypeProvider, val inlineExamples: Boolean = false) : ResourceRenderer {
+class RamlResourceRenderer constructor(
+    val api: Api,
+    val vrapTypeProvider: VrapTypeProvider,
+    val inlineExamples: Boolean = false,
+    val codeExamplesDir: Path? = null
+) : ResourceRenderer {
+    // Defaults to examples/CodeExamples next to the root RAML file.
+    private val resolvedCodeExamplesDir: Path? by lazy {
+        codeExamplesDir ?: api.eResource()?.uri?.toFileString()?.let { Paths.get(it).toAbsolutePath().parent?.resolve("examples/CodeExamples") }
+    }
+
+    // These values are used to display correct tags on code blocks in commercetools documentation. For example "commercetoolsjava" displays "Java SDK".
+    private val languageByExtension = mapOf(
+        "java" to "commercetoolsjava", "ts" to "commercetoolstypescript", "cs" to "commercetoolsdotnet", "php" to "commercetoolsphp", "sh" to "cli"
+    )
+
     override fun render(type: Resource): TemplateFile {
         val content = """
             |# Resource
@@ -58,11 +77,39 @@ class RamlResourceRenderer constructor(val api: Api, val vrapTypeProvider: VrapT
             |  body:
             |    <<${method.bodies.filter { it.type != null }.joinToString("\n") { renderBody(it, method).escapeAll() } }>>""" else ""}${if (method.responses.any { response -> response.isSuccessfull() }) """
             |  responses:
-            |    <<${method.responses.filter { response -> response.isSuccessfull() }.joinToString("\n") { renderResponse(it, method).escapeAll() }}>>""" else ""}${if (method.hasExampleBody() || !method.sendsBody()) """
+            |    <<${method.responses.filter { response -> response.isSuccessfull() }.joinToString("\n") { renderResponse(it, method).escapeAll() }}>>""" else ""}${renderCodeExamples(method).let { if (it.isNotEmpty()) """
             |  (codeExamples):
-            |    curl: |-
-            |      <<${renderCurlExample(method)}>>""" else ""}
+            |    <<$it>>""" else "" }}
         """.trimMargin().keepAngleIndent()
+    }
+
+    private fun renderCodeExamples(method: Method): String {
+        val examples = linkedMapOf<String, String>()
+        if (method.hasExampleBody() || !method.sendsBody()) {
+            examples["curl"] = renderCurlExample(method)
+        }
+        examples.putAll(fileCodeExamples(method))
+        return examples.map { (language, code) ->
+            """
+            |$language: |-
+            |  <<$code>>
+            """.trimMargin().keepAngleIndent()
+        }.joinToString("\n").escapeAll()
+    }
+
+    // Matches <ResourceName><Method>.<ext>, e.g. ByProjectKeyBusinessUnitsByIdGet.java
+    private fun fileCodeExamples(method: Method): Map<String, String> {
+        val dir = resolvedCodeExamplesDir
+        if (dir == null || !Files.isDirectory(dir)) return emptyMap()
+        val baseName = method.resource().toResourceName() + method.methodName.firstUpperCase()
+        return Files.list(dir).use { files ->
+            files.filter { Files.isRegularFile(it) && it.fileName.toString().substringBeforeLast('.') == baseName }
+                .sorted()
+                .map { it.fileName.toString().substringAfterLast('.', "") to Files.readString(it).trimEnd().escapeAll() }
+                .filter { it.first.isNotEmpty() }
+                .map { (extension, code) -> (languageByExtension[extension] ?: extension) to code }
+                .toList()
+        }.toMap()
     }
 
     private fun renderHeader(header: Header): String {
