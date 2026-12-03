@@ -6,6 +6,8 @@ import io.vrap.rmf.codegen.di.RamlGeneratorComponent
 import io.vrap.rmf.codegen.di.RamlGeneratorModule
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 
@@ -15,8 +17,8 @@ class TestCodeGenerator {
     same as the one in the CLI repo (copied to src/test/resources/expected/categories/)
      */
     @Test
-    fun generatesCategoriesCommands() {
-        val outputFolder = generate(Paths.get("src/test/resources/categories-api.raml"))
+    fun generatesCategoriesCommands(@TempDir outputFolder: Path) {
+        val outputFolder = generate(Paths.get("src/test/resources/categories-api.raml"), outputFolder)
 
         for (verb in listOf("list", "get", "create", "update", "delete")) {
             val expected = Paths.get("src/test/resources/expected/categories/$verb.ts").toFile().readText()
@@ -31,14 +33,12 @@ class TestCodeGenerator {
     @Test
     fun generatesFromRealSpec() {
         val spec = System.getenv("TEST_RAML_FILE") ?: return
-        val outputFolder = generate(Paths.get(spec))
-        println("Generated files are in ${outputFolder.toAbsolutePath()}")
+        val outputFolder = Files.createTempDirectory("cli-codegen")   // a new folder every run
+        generate(Paths.get(spec), outputFolder)
+        println("Generated files are in $outputFolder")
     }
 
-    private fun generate(spec: Path): Path {
-        val outputFolder = Paths.get(System.getenv("OUTPUT_FOLDER") ?: "build/gensrc/cli")
-        outputFolder.toFile().deleteRecursively()
-
+    private fun generate(spec: Path, outputFolder: Path): Path {
         val config = CodeGeneratorConfig(basePackageName = "", outputFolder = outputFolder)
         val module = RamlGeneratorModule(RamlApiProvider(spec), config, CliBaseTypes)
         RamlGeneratorComponent(module, CliModule).generateFiles()
