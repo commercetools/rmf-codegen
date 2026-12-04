@@ -1,0 +1,67 @@
+#%RAML 1.0
+---
+title: categories test api
+# A small copy of the commercetools API spec with only /categories in it.
+# The real spec is api-specs/api/api.raml in commercetools-api-reference.
+annotationTypes:
+  placeholderParam:
+    type: object
+    allowedTargets: TypeDeclaration
+    properties:
+      paramName: string
+      template: string
+      placeholder: string
+
+/{projectKey}:
+  uriParameters:
+    projectKey: string
+  /categories:
+    get:
+      queryParameters:
+        expand?: string[]
+        sort?: string[]
+        limit?: integer
+        offset?: integer
+        withTotal?: boolean
+        where?: string[]
+        /^var[.][a-zA-Z0-9]+$/:
+          type: string[]
+          required: false
+          (placeholderParam):
+            paramName: predicateVar
+            template: var.<varName>
+            placeholder: varName
+    head:
+      queryParameters:
+        where?: string[]
+    post:
+      queryParameters:
+        expand?: string[]
+    /key={key}:
+      uriParameters:
+        key: string
+      get:
+        queryParameters:
+          expand?: string[]
+      head:
+      post:
+        queryParameters:
+          expand?: string[]
+      delete:
+        queryParameters:
+          version: integer
+          expand?: string[]
+    /{ID}:
+      uriParameters:
+        ID: string
+      get:
+        queryParameters:
+          expand?: string[]
+      head:
+      post:
+        queryParameters:
+          expand?: string[]
+      delete:
+        queryParameters:
+          version: integer
+          expand?: string[]
