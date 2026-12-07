@@ -105,13 +105,14 @@ class RamlResourceRenderer constructor(
         if (dir == null || !Files.isDirectory(dir)) return emptyMap()
         val baseName = method.resource().toResourceName() + method.methodName.firstUpperCase()
         return Files.list(dir).use { files ->
-            files.filter { Files.isRegularFile(it) && it.fileName.toString().substringBeforeLast('.') == baseName }
+            files.iterator().asSequence()
+                .filter { Files.isRegularFile(it) && it.fileName.toString().substringBeforeLast('.') == baseName }
                 .sorted()
                 .map { it.fileName.toString().substringAfterLast('.', "") to Files.readString(it).trimEnd().escapeAll() }
                 .filter { it.first.isNotEmpty() }
                 .map { (extension, code) -> (languageByExtension[extension] ?: extension) to code }
-                .toList()
-        }.toMap()
+                .toMap()
+        }
     }
 
     private fun renderHeader(header: Header): String {
