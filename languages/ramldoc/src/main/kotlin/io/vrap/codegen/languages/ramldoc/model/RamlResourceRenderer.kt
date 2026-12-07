@@ -42,6 +42,8 @@ class RamlResourceRenderer constructor(
         "java" to "javasdk", "ts" to "typescriptsdk", "cs" to "dotnetsdk", "php" to "phpsdk", "sh" to "cli"
     )
 
+    private val codeExampleOrder = listOf("curl", "cli", "javasdk", "typescriptsdk", "dotnetsdk", "phpsdk")
+
     override fun render(type: Resource): TemplateFile {
         val content = """
             |# Resource
@@ -89,7 +91,7 @@ class RamlResourceRenderer constructor(
             examples["curl"] = renderCurlExample(method)
         }
         examples.putAll(fileCodeExamples(method))
-        return examples.map { (language, code) ->
+        return examples.entries.sortedBy { codeExampleOrder.indexOf(it.key).let { i -> if (i == -1) codeExampleOrder.size else i } }.map { (language, code) ->
             """
             |$language: |-
             |  <<$code>>
