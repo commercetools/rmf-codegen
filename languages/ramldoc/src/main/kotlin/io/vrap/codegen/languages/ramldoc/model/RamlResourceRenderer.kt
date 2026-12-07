@@ -37,9 +37,9 @@ class RamlResourceRenderer constructor(
         codeExamplesDir ?: api.eResource()?.uri?.toFileString()?.let { Paths.get(it).toAbsolutePath().parent?.resolve("examples/CodeExamples") }
     }
 
-    // These values are used to display correct tags on code blocks in commercetools documentation. For example "commercetoolsjava" displays "Java SDK".
+    // These values are used to display correct tags on code blocks in API endpoint documentation. For example "javasdk" displays "Java SDK".
     private val languageByExtension = mapOf(
-        "java" to "commercetoolsjava", "ts" to "commercetoolstypescript", "cs" to "commercetoolsdotnet", "php" to "commercetoolsphp", "sh" to "cli"
+        "java" to "javasdk", "ts" to "typescriptsdk", "cs" to "dotnetsdk", "php" to "phpsdk", "sh" to "cli"
     )
 
     override fun render(type: Resource): TemplateFile {
