@@ -104,11 +104,12 @@ class RamlResourceRenderer constructor(
         val dir = resolvedCodeExamplesDir
         if (dir == null || !Files.isDirectory(dir)) return emptyMap()
         val baseName = method.resource().toResourceName() + method.methodName.firstUpperCase()
+        // Escaped twice because the output passes through keepAngleIndent three times (here, renderMethod, render).
         return Files.list(dir).use { files ->
             files.iterator().asSequence()
                 .filter { Files.isRegularFile(it) && it.fileName.toString().substringBeforeLast('.') == baseName }
                 .sorted()
-                .map { it.fileName.toString().substringAfterLast('.', "") to Files.readString(it).trimEnd().escapeAll() }
+                .map { it.fileName.toString().substringAfterLast('.', "") to Files.readString(it).trimEnd().escapeAll().escapeAll() }
                 .filter { it.first.isNotEmpty() }
                 .map { (extension, code) -> (languageByExtension[extension] ?: extension) to code }
                 .toMap()
