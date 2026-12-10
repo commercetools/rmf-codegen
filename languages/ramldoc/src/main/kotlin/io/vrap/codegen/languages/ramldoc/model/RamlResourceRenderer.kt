@@ -32,9 +32,9 @@ class RamlResourceRenderer constructor(
     val inlineExamples: Boolean = false,
     val codeExamplesDir: Path? = null
 ) : ResourceRenderer {
-    // Defaults to examples/CodeExamples next to the root RAML file.
+    // Defaults to `code-examples` next to the root RAML file.
     private val resolvedCodeExamplesDir: Path? by lazy {
-        codeExamplesDir ?: api.eResource()?.uri?.toFileString()?.let { Paths.get(it).toAbsolutePath().parent?.resolve("examples/CodeExamples") }
+        codeExamplesDir ?: api.eResource()?.uri?.toFileString()?.let { Paths.get(it).toAbsolutePath().parent?.resolve("code-examples") }
     }
 
     // These values are used to display correct tags on code blocks in API endpoint documentation. For example "javasdk" displays "Java SDK".
