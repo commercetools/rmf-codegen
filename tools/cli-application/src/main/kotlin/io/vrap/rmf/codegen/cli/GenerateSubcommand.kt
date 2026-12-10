@@ -8,6 +8,8 @@ import io.reactivex.rxjava3.plugins.RxJavaPlugins
 import io.reactivex.rxjava3.schedulers.Schedulers
 import io.vrap.codegen.languages.bruno.model.BrunoBaseTypes
 import io.vrap.codegen.languages.bruno.model.BrunoModelModule
+import io.vrap.codegen.languages.cli.CliBaseTypes
+import io.vrap.codegen.languages.cli.CliModule
 import io.vrap.codegen.languages.csharp.CsharpBaseTypes
 import io.vrap.codegen.languages.csharp.client.builder.test.CsharpTestModule
 import io.vrap.codegen.languages.csharp.modules.CsharpClientBuilderModule
@@ -89,9 +91,10 @@ enum class GenerationTarget {
     PLANTUML,
     DOC_MARKDOWN,
     BRUNO,
-    TYPESCRIPT_JOI_VALIDATOR
+    TYPESCRIPT_JOI_VALIDATOR,
+    CLI
 }
-const val ValidTargets = "JAVA_CLIENT, JAVA_TEST, JAVA_QUERY_PREDICATES, TYPESCRIPT_CLIENT, TYPESCRIPT_TEST, CSHARP_CLIENT, CSHARP_TEST, CSHARP_QUERY_PREDICATES, PHP_CLIENT, PHP_BASE, PHP_TEST, POSTMAN, RAML_DOC, OAS, PYTHON_CLIENT, PLANTUML, DOC_MARKDOWN, BRUNO, TYPESCRIPT_JOI_VALIDATOR"
+const val ValidTargets = "JAVA_CLIENT, JAVA_TEST, JAVA_QUERY_PREDICATES, TYPESCRIPT_CLIENT, TYPESCRIPT_TEST, CSHARP_CLIENT, CSHARP_TEST, CSHARP_QUERY_PREDICATES, PHP_CLIENT, PHP_BASE, PHP_TEST, POSTMAN, RAML_DOC, OAS, PYTHON_CLIENT, PLANTUML, DOC_MARKDOWN, BRUNO, TYPESCRIPT_JOI_VALIDATOR, CLI"
 
 @CommandLine.Command(name = "generate",description = ["Generate source code from a RAML specification."])
 class GenerateSubcommand : Callable<Int> {
@@ -315,6 +318,10 @@ class GenerateSubcommand : Callable<Int> {
                     GenerationTarget.BRUNO -> {
                         val generatorModule = RamlGeneratorModule(apiProvider, generatorConfig, BrunoBaseTypes, dataSink = sink)
                         RamlGeneratorComponent(generatorModule, BrunoModelModule)
+                    }
+                    GenerationTarget.CLI -> {
+                        val generatorModule = RamlGeneratorModule(apiProvider, generatorConfig, CliBaseTypes, dataSink = sink)
+                        RamlGeneratorComponent(generatorModule, CliModule)
                     }
                     GenerationTarget.RAML_DOC -> {
                         val ramlConfig = CodeGeneratorConfig(
