@@ -58,10 +58,11 @@ fun pascalCase(value: String): String {
 }
 
 /**
- * The Rust module for a package. The package comes from the `(package)` annotation,
- * for example `models/Cart`, and the module is its last segment in snake case, `cart`.
+ * The folders of a package, one per path segment, in snake case. The package comes from the `(package)`
+ * annotation with the model package in front, so `models/Cart` gives `["models", "cart"]`.
  */
-fun moduleNameOf(packageName: String): String = snakeCase(packageName.substringAfterLast('/')).rustIdent()
+fun packageSegments(packageName: String): List<String> =
+    packageName.split('/').filter { it.isNotEmpty() }.map { snakeCase(it).rustIdent() }
 
 private val IDENT = Regex("[A-Za-z_][A-Za-z0-9_]*")
 

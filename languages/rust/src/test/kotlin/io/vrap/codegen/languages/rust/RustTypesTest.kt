@@ -26,7 +26,7 @@ class RustTypesTest {
             generatorModule.vrapTypeProvider(),
             PackageProvider(
                 generatorModule.providePackageName(),
-                generatorModule.provideModelPackageName(),
+                "",
                 generatorModule.provideClientPackageName()
             ),
             generatorModule.allAnyTypes()
@@ -34,21 +34,28 @@ class RustTypesTest {
         return producer.produceFiles().associate { it.relativePath to it.content }
     }
 
-    private fun cart(): String = files.getValue("cart.rs")
+    private fun cart(): String = files.getValue("cart/mod.rs")
 
     private fun assertContains(text: String, expected: String) {
         assertTrue(text.contains(expected)) { "expected to find:\n$expected\nin:\n$text" }
     }
 
     @Test
-    fun writesOneFilePerPackageAndADeclaringModule() {
-        assertEquals(setOf("cart.rs", "common.rs", "mod.rs"), files.keys)
+    fun writesOneFolderPerPackageWithItsTypesInItsModFile() {
+        assertEquals(
+            setOf(
+                "mod.rs",
+                "cart/mod.rs",
+                "common/mod.rs"
+            ),
+            files.keys
+        )
         assertContains(files.getValue("mod.rs"), "pub mod cart;\npub mod common;")
     }
 
     @Test
     fun writesStringEnumsWithAnUnknownCaseAndAStrictDecoder() {
-        val common = files.getValue("common.rs")
+        val common = files.getValue("common/mod.rs")
         assertContains(common, "pub enum ReferenceTypeId {\n    Cart,\n    CustomerGroup,\n    Self_,\n    Unknown(String),\n}")
         assertContains(common, "\"customer-group\" => Self::CustomerGroup,")
         assertContains(common, "_ => Self::Unknown(value),")
@@ -56,13 +63,13 @@ class RustTypesTest {
 
     @Test
     fun writesAliasesForNamedScalarsAndArrays() {
-        assertContains(files.getValue("common.rs"), "pub type CountryCode = String;")
-        assertContains(files.getValue("common.rs"), "pub type CountryCodes = Vec<String>;")
+        assertContains(files.getValue("common/mod.rs"), "pub type CountryCode = String;")
+        assertContains(files.getValue("common/mod.rs"), "pub type CountryCodes = Vec<String>;")
     }
 
     @Test
     fun writesMapsAsBTreeMapAliases() {
-        assertContains(files.getValue("common.rs"), "pub type LocalizedString = std::collections::BTreeMap<String, String>;")
+        assertContains(files.getValue("common/mod.rs"), "pub type LocalizedString = std::collections::BTreeMap<String, String>;")
     }
 
     @Test
@@ -84,14 +91,15 @@ class RustTypesTest {
 
     @Test
     fun writesReferencesToOtherModulesThroughTheirModulePath() {
-        assertContains(cart(), "pub customer_group: Option<super::common::CustomerGroupReference>,")
-        assertContains(cart(), "pub reference: Option<super::common::Reference>,")
+        assertContains(cart(), "pub customer_group: Option<CustomerGroupReference>,")
+        assertContains(cart(), "pub reference: Option<Reference>,")
+        assertContains(cart(), "use super::common::CustomerGroupReference;")
     }
 
     @Test
     fun writesInlineUnionsAsEnumsNamedAfterTheirOwnerAndField() {
         val cart = cart()
-        assertContains(cart, "pub enum CartTarget {\n    Cart(Box<CartReference>),\n    CustomerGroup(Box<super::common::CustomerGroupReference>),\n    Unknown(serde_json::Value),\n}")
+        assertContains(cart, "pub enum CartTarget {\n    Cart(Box<CartReference>),\n    CustomerGroup(Box<CustomerGroupReference>),\n    Unknown(serde_json::Value),\n}")
         assertContains(cart, "pub target: CartTarget,")
     }
 
@@ -117,7 +125,7 @@ class RustTypesTest {
 
     @Test
     fun writesPatternPropertiesAsAFlattenedExtraMap() {
-        assertContains(files.getValue("common.rs"), "#[serde(flatten)]\n    pub extra: std::collections::BTreeMap<String, String>,")
+        assertContains(files.getValue("common/mod.rs"), "#[serde(flatten)]\n    pub extra: std::collections::BTreeMap<String, String>,")
     }
 
     @Test
@@ -136,7 +144,7 @@ class RustTypesTest {
     @Test
     fun declaresTheTagOfAVariantWithPatternPropertiesAsASkippedField() {
         // The flattened map would take the tag too, so the tag gets its own field, which is never written.
-        val common = files.getValue("common.rs")
+        val common = files.getValue("common/mod.rs")
         assertContains(common, "#[serde(tag = \"code\", rename = \"InvalidInput\")]\n#[non_exhaustive]\npub struct InvalidInputError {\n    #[serde(rename = \"code\", skip_serializing)]\n    pub code: Option<String>,")
         assertContains(common, "    #[serde(flatten)]\n    pub extra: std::collections::BTreeMap<String, String>,")
     }
@@ -144,6 +152,6 @@ class RustTypesTest {
     @Test
     fun declaresTheImportsEachModuleUses() {
         assertContains(cart(), "use serde::{Deserialize, Deserializer, Serialize};\nuse serde::de::Error as _;")
-        assertContains(files.getValue("common.rs"), "use serde::{Deserialize, Deserializer, Serialize, Serializer};")
+        assertContains(files.getValue("common/mod.rs"), "use serde::{Deserialize, Deserializer, Serialize, Serializer};")
     }
 }

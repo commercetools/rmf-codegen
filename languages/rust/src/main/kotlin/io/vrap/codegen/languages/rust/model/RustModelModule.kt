@@ -14,7 +14,8 @@ object RustModelModule : Module {
                     generatorModule.vrapTypeProvider(),
                     PackageProvider(
                         generatorModule.providePackageName(),
-                        generatorModule.provideModelPackageName(),
+                        // The Rust folders follow the `(package)` annotation alone, so no model package is added.
+                        "",
                         generatorModule.provideClientPackageName()
                     ),
                     generatorModule.allAnyTypes()

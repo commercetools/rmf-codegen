@@ -6,7 +6,7 @@ Generates Rust types for the RAML types of an API. It is the `RUST_TYPES` target
 rmf-codegen generate -t RUST_TYPES -o <output-dir> <api.raml>
 ```
 
-The output is one `<package>.rs` file per RAML `(package)`, plus a `mod.rs` that declares them. The files use `serde`, `serde_json` and `serde_with`. Date fields use `crate::support::{DateTime, Date, Time}`, which the crate that holds the generated files must provide.
+The output has one folder per RAML `(package)`, the same way the Java generator lays out its packages. Each folder's own `mod.rs` holds the types of that package, along with `pub mod` lines for its subfolders. A type is reached as, for example, `cart::Cart`. Types in another package are brought in with `use` lines. The files use `serde`, `serde_json` and `serde_with`. Date fields use `crate::support::{DateTime, Date, Time}`, which the crate that holds the generated files must provide.
 
 ## What is generated
 

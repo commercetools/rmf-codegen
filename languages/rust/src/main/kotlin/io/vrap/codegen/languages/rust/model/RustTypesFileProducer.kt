@@ -3,7 +3,7 @@ package io.vrap.codegen.languages.rust.model
 import io.vrap.codegen.languages.extensions.isPatternProperty
 import io.vrap.codegen.languages.rust.camelCase
 import io.vrap.codegen.languages.rust.escapeRust
-import io.vrap.codegen.languages.rust.moduleNameOf
+import io.vrap.codegen.languages.rust.packageSegments
 import io.vrap.codegen.languages.rust.pascalCase
 import io.vrap.codegen.languages.rust.requireIdent
 import io.vrap.codegen.languages.rust.rustIdent
@@ -29,7 +29,9 @@ import io.vrap.rmf.raml.model.types.StringType
 import io.vrap.rmf.raml.model.types.UnionType
 
 /**
- * Writes one Rust file per RAML package, plus a `mod.rs` that declares them.
+ * Writes the types of each RAML `(package)` into the `mod.rs` of its folder, the way the Java generator
+ * puts a package in its own folder. A folder's `mod.rs` also declares its subfolders, so a type is reached
+ * as `models::cart::Cart`.
  *
  * Shapes:
  * - An object is a struct. A variant (an object with a `discriminatorValue`) owns its tag.
@@ -57,11 +59,20 @@ private const val UNKNOWN = "Unknown"
 
 private enum class RustKind { STRUCT, MAP, UNION, STRING_ENUM, ALIAS }
 
-/** One Rust item the generator writes: where it lives, what it is called and what it is made of. */
+/** One Rust item. Its module is its package folder, such as `models/cart`. */
 private class Entry(val module: String, val name: String, val kind: RustKind, val type: AnyType)
+
+/** The package file being written: its module, its item names, and the `use` lines for the other packages it names. */
+private class FileContext(val module: String, val localNames: Set<String>) {
+    /** Local name to the full path it is imported from, such as `super::common::Reference`. */
+    val imports = sortedMapOf<String, String>()
+}
 
 /** The members of a union, with the discriminator they share. */
 private class UnionSpec(val tag: String, val variants: List<ObjectType>)
+
+/** The module of a package: its path segments in snake case, joined by `/`. */
+private fun moduleOf(packageName: String): String = packageSegments(packageName).joinToString("/")
 
 private class RustTypeGenerator(
     private val vrapTypeProvider: VrapTypeProvider,
@@ -81,7 +92,7 @@ private class RustTypeGenerator(
     private val named: Map<String, Entry> = firstByName.values
         .mapNotNull { type ->
             val kind = kindOf(type) ?: return@mapNotNull null
-            Entry(moduleNameOf(packageProvider.doSwitch(type)), type.name, kind, type)
+            Entry(moduleOf(packageProvider.doSwitch(type)), type.name, kind, type)
         }
         .associateBy { it.name }
 
@@ -126,15 +137,50 @@ private class RustTypeGenerator(
     private val components: Map<String, Int> by lazy { stronglyConnectedComponents() }
 
     fun generate(): List<TemplateFile> {
-        // Two items with one name in one module would be two definitions of one type, which does not compile.
+        // Two items with one name in one package would be two definitions of one type, which does not compile.
         val duplicates = entries.groupingBy { it.module to it.name }.eachCount().filterValues { it > 1 }.keys
         require(duplicates.isEmpty()) { "more than one Rust item named ${duplicates.joinToString { "${it.second} in ${it.first}" }}" }
-        val byModule = entries.groupBy { it.module }.toSortedMap()
-        val files = byModule.map { (module, items) ->
-            TemplateFile(renderModule(module, items.sortedBy { it.name }), "$module.rs")
+
+        val itemsByModule = entries.groupBy { it.module }
+        // Every package folder and every folder above it gets a mod.rs, which lists the subfolders it holds.
+        val subfolders = HashMap<List<String>, MutableSet<String>>()
+        subfolders.getOrPut(emptyList()) { sortedSetOf() }
+        itemsByModule.keys.forEach { module ->
+            val segments = module.split("/")
+            segments.indices.forEach { index ->
+                subfolders.getOrPut(segments.take(index)) { sortedSetOf() }.add(segments[index])
+            }
+            subfolders.getOrPut(segments) { sortedSetOf() }
         }
-        val modDeclarations = byModule.keys.joinToString("\n") { "pub mod $it;" }
-        return files + TemplateFile("$HEADER\n\n$modDeclarations\n", "mod.rs")
+        return subfolders.map { (folder, children) ->
+            val module = folder.joinToString("/")
+            val items = itemsByModule[module].orEmpty()
+            require(items.none { it.name in children }) { "a type in '$module' has the same name as a subfolder" }
+            val context = FileContext(module, items.map { it.name }.toSet())
+            val bodies = items.sortedBy { it.name }.map { renderEntry(it, context) }
+            val declarations = children.sorted().joinToString("\n") { "pub mod $it;" }
+            TemplateFile(assemble(items, context, declarations, bodies), (folder + "mod.rs").joinToString("/"))
+        }
+    }
+
+    /** The header, the `use` lines, the subfolder declarations and the types of one `mod.rs`. */
+    private fun assemble(items: List<Entry>, context: FileContext, declarations: String, bodies: List<String>): String {
+        val kinds = items.map { it.kind }.toSet()
+        val serde = mutableListOf<String>()
+        if (kinds.any { it == RustKind.STRUCT || it == RustKind.UNION || it == RustKind.STRING_ENUM }) {
+            serde.add("Deserialize")
+            if (RustKind.UNION in kinds || RustKind.STRING_ENUM in kinds) serde.add("Deserializer")
+            serde.add("Serialize")
+            if (RustKind.STRING_ENUM in kinds) serde.add("Serializer")
+        }
+        val groups = mutableListOf<String>()
+        if (serde.isNotEmpty()) groups.add("use serde::{${serde.joinToString(", ")}};")
+        if (RustKind.UNION in kinds) groups.add("use serde::de::Error as _;")
+        val crateImports = context.imports.values.map { "use $it;" }
+        val importBlock = listOf(groups.joinToString("\n"), crateImports.joinToString("\n"))
+            .filter { it.isNotEmpty() }
+            .joinToString("\n\n")
+        return (listOf(HEADER, importBlock, declarations) + bodies).filter { it.isNotEmpty() }.joinToString("\n\n") + "\n"
     }
 
     // Classification
@@ -298,14 +344,14 @@ private class RustTypeGenerator(
 
     // Type expressions
 
-    private fun rustTypeOf(type: AnyType, module: String): String {
+    private fun rustTypeOf(type: AnyType, context: FileContext): String {
         val resolved = unwrap(type)
         return when (resolved) {
-            is ArrayType -> "Vec<${resolved.items?.let { rustTypeOf(it, module) } ?: JSON_VALUE}>"
+            is ArrayType -> "Vec<${resolved.items?.let { rustTypeOf(it, context) } ?: JSON_VALUE}>"
             is UnionType -> {
                 val entry = inlineUnions[resolved] ?: resolved.name?.let { named[it] }?.takeIf { it.kind == RustKind.UNION }
                 when {
-                    entry != null -> qualify(entry, module)
+                    entry != null -> qualify(entry.module, entry.name, context)
                     unionSpecOrNull(resolved) != null -> throw unsupported("a discriminated union in a property that the generator does not name")
                     // Members of different kinds, such as `string | Money`, cannot be told apart by a tag. They stay JSON.
                     else -> JSON_VALUE
@@ -315,60 +361,65 @@ private class RustTypeGenerator(
                 if (resolved.name.isNullOrBlank()) {
                     throw unsupported("an inline object in a property; name it in the RAML")
                 }
-                render(vrapTypeProvider.doSwitch(resolved), module)
+                render(vrapTypeProvider.doSwitch(resolved), context)
             }
-            else -> render(vrapTypeProvider.doSwitch(resolved), module)
+            else -> render(vrapTypeProvider.doSwitch(resolved), context)
         }
     }
 
-    private fun render(type: VrapType, module: String): String = when (type) {
+    private fun render(type: VrapType, context: FileContext): String = when (type) {
         is VrapScalarType -> type.scalarType
         is VrapAnyType -> type.baseType
-        is VrapObjectType -> qualify(moduleNameOf(type.`package`), type.simpleClassName, module)
-        is VrapEnumType -> qualify(moduleNameOf(type.`package`), type.simpleClassName, module)
-        is VrapArrayType -> "Vec<${render(type.itemType, module)}>"
+        // The vrap provider names packages with its own model package, so the target is found by its name.
+        is VrapObjectType -> qualifyNamed(type.simpleClassName, context)
+        is VrapEnumType -> qualifyNamed(type.simpleClassName, context)
+        is VrapArrayType -> "Vec<${render(type.itemType, context)}>"
         is VrapNilType -> throw unsupported("a nil type in a property")
     }
 
-    private fun qualify(entry: Entry, module: String): String = qualify(entry.module, entry.name, module)
+    private fun qualifyNamed(name: String, context: FileContext): String {
+        val target = named[name] ?: throw unsupported("'$name' is referenced but the generator does not write it")
+        return qualify(target.module, target.name, context)
+    }
 
-    private fun qualify(targetModule: String, name: String, module: String): String {
+    /**
+     * The name to write for a reference from `context`. A type of the same package is used by its name. A type
+     * of another package is imported with a `use` line, which is relative to the package file that holds it.
+     */
+    private fun qualify(targetModule: String, name: String, context: FileContext): String {
         requireIdent(name, "type")
         if (Pair(targetModule, name) !in emittedNames) {
             throw unsupported("'$name' is referenced but the generator does not write it")
         }
-        return if (targetModule == module) name else "super::$targetModule::$name"
+        if (targetModule == context.module) return name
+        if (name in context.localNames) {
+            throw unsupported("'$name' from ${targetModule} has the same name as a type in ${context.module}")
+        }
+        val from = context.module.split("/")
+        val to = targetModule.split("/")
+        val common = from.zip(to).takeWhile { (a, b) -> a == b }.size
+        val climb = from.size - common
+        val prefix = if (climb == 0) listOf("self") else List(climb) { "super" }
+        val full = (prefix + to.drop(common) + name).joinToString("::")
+        val existing = context.imports[name]
+        if (existing != null && existing != full) {
+            throw unsupported("two types named '$name' are used in ${context.module}")
+        }
+        context.imports[name] = full
+        return name
     }
 
     // Rendering
 
-    private fun renderModule(module: String, items: List<Entry>): String {
-        val kindsHere = items.map { it.kind }.toSet()
-        val blocks = items.map { renderEntry(it, module) }
-
-        val imports = mutableListOf<String>()
-        if (kindsHere.any { it == RustKind.STRUCT || it == RustKind.UNION || it == RustKind.STRING_ENUM }) {
-            val serde = mutableListOf("Deserialize")
-            if (RustKind.UNION in kindsHere || RustKind.STRING_ENUM in kindsHere) serde.add("Deserializer")
-            serde.add("Serialize")
-            if (RustKind.STRING_ENUM in kindsHere) serde.add("Serializer")
-            imports.add("use serde::{${serde.joinToString(", ")}};")
-        }
-        if (RustKind.UNION in kindsHere) imports.add("use serde::de::Error as _;")
-
-        val head = listOf(HEADER) + if (imports.isEmpty()) emptyList() else listOf(imports.joinToString("\n"))
-        return (head + blocks).joinToString("\n\n") + "\n"
-    }
-
-    private fun renderEntry(entry: Entry, module: String): String = when (entry.kind) {
-        RustKind.STRUCT -> renderStruct(entry, module)
-        RustKind.MAP -> renderMap(entry, module)
-        RustKind.UNION -> renderUnion(entry, module)
+    private fun renderEntry(entry: Entry, context: FileContext): String = when (entry.kind) {
+        RustKind.STRUCT -> renderStruct(entry, context)
+        RustKind.MAP -> renderMap(entry, context)
+        RustKind.UNION -> renderUnion(entry, context)
         RustKind.STRING_ENUM -> renderStringEnum(entry)
-        RustKind.ALIAS -> "pub type ${requireIdent(entry.name, "type")} = ${rustTypeOf(entry.type, module)};"
+        RustKind.ALIAS -> "pub type ${requireIdent(entry.name, "type")} = ${rustTypeOf(entry.type, context)};"
     }
 
-    private fun renderStruct(entry: Entry, module: String): String {
+    private fun renderStruct(entry: Entry, context: FileContext): String {
         val type = entry.type as ObjectType
         val name = requireIdent(entry.name, "type")
         val fields = fieldsOf(type)
@@ -383,11 +434,11 @@ private class RustTypeGenerator(
         if (tag != null && pattern != null) {
             body.add("    #[serde(rename = \"${tag.escapeRust()}\", skip_serializing)]\n    pub ${snakeCase(tag).rustIdent()}: Option<String>,")
         }
-        body.addAll(fields.map { renderField(entry, it, module) })
+        body.addAll(fields.map { renderField(entry, it, context) })
         // An object with no declared properties is open, such as the parent `SearchQuery`. Its unknown keys
         // are kept in `extra`, so a subtype's fields are not dropped. A variant is not open: its tag is not extra.
         val extraType = when {
-            pattern != null -> rustTypeOf(pattern.type, module)
+            pattern != null -> rustTypeOf(pattern.type, context)
             fields.isEmpty() && tag == null -> JSON_VALUE
             else -> null
         }
@@ -409,12 +460,12 @@ private class RustTypeGenerator(
         return attributes.joinToString("\n") + "\npub struct $name {$fieldBlock}"
     }
 
-    private fun renderField(owner: Entry, prop: Property, module: String): String {
+    private fun renderField(owner: Entry, prop: Property, context: FileContext): String {
         val rustName = snakeCase(prop.name).rustIdent()
         requireIdent(rustName, "field of '${owner.name}'")
 
         val isOpaque = prop.name == "obj"
-        var inner = if (isOpaque) JSON_VALUE else rustTypeOf(prop.type, module)
+        var inner = if (isOpaque) JSON_VALUE else rustTypeOf(prop.type, context)
         val target = directStructTarget(prop)
         if (target != null && components[owner.name] == components[target.name]) {
             inner = "Box<$inner>"
@@ -427,13 +478,13 @@ private class RustTypeGenerator(
         return "$rename    pub $rustName: $type,"
     }
 
-    private fun renderMap(entry: Entry, module: String): String {
+    private fun renderMap(entry: Entry, context: FileContext): String {
         val type = entry.type as ObjectType
         val pattern = requireNotNull(patternPropertyOf(type)) { "'${type.name}' is a map without a pattern property" }
-        return "pub type ${requireIdent(entry.name, "type")} = $BTREE_MAP<String, ${rustTypeOf(pattern.type, module)}>;"
+        return "pub type ${requireIdent(entry.name, "type")} = $BTREE_MAP<String, ${rustTypeOf(pattern.type, context)}>;"
     }
 
-    private fun renderUnion(entry: Entry, module: String): String {
+    private fun renderUnion(entry: Entry, context: FileContext): String {
         val name = requireIdent(entry.name, "type")
         val spec = unionSpec(entry.type)
         val variantNames = spec.variants.map { pascalCase(it.discriminatorValue) }
@@ -445,7 +496,7 @@ private class RustTypeGenerator(
         }
         require(UNKNOWN !in variantNames) { "union '$name' has a variant named '$UNKNOWN', which the generator reserves" }
 
-        val variantTypes = spec.variants.map { qualify(moduleNameOf(packageProvider.doSwitch(it)), it.name, module) }
+        val variantTypes = spec.variants.map { qualify(moduleOf(packageProvider.doSwitch(it)), it.name, context) }
         val variantLines = variantNames.zip(variantTypes).joinToString("\n") { (variantName, variantType) ->
             "    $variantName(Box<$variantType>),"
         }
