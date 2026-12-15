@@ -132,6 +132,9 @@ class OasResourceRenderer constructor(val api: Api, val vrapTypeProvider: VrapTy
                 |      type: string
             """.trimMargin().keepAngleIndent()
         }
+        if (body.contentType == "multipart/form-data" && body.type is ObjectType) {
+            return renderMultipartBody(body)
+        }
         return """
             |  ${body.contentType}:${if (body.type != null) """
             |    schema:
@@ -142,6 +145,28 @@ class OasResourceRenderer constructor(val api: Api, val vrapTypeProvider: VrapTy
 //            |  examples:
 //            |    <<${bodyExamples.map { it.value.renderExample(it.key) }.joinToString("\n")}>>""" else ""}
 //        |
+    }
+
+    /**
+     * multipart/form-data parts are transferred as text or binary, so every part is rendered as plain string.
+     * Referencing the model types would drag whole (discriminated) type hierarchies into the form body.
+     */
+    private fun renderMultipartBody(body: Body): String {
+        val type = body.type as ObjectType
+        val properties = type.allProperties.filterNot { it.isPatternProperty() }
+        val required = properties.filter { it.required }.map { it.name }.sorted()
+        return """
+            |  ${body.contentType}:
+            |    schema:
+            |      type: "object"${if (required.isNotEmpty()) """
+            |      required:
+            |        <<${required.joinToString("\n") { "- $it" }}>>""" else ""}${if (properties.isNotEmpty()) """
+            |      properties:
+            |        <<${properties.joinToString("\n") { """
+            |${it.name}:
+            |  type: "string"
+            """.trimMargin() }}>>""" else ""}
+        """.trimMargin().keepAngleIndent()
     }
 
     private fun renderBody(body: Body, method: Method, response: Response): String {
