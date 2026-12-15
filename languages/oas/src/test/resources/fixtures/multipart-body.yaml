@@ -18,8 +18,16 @@ paths:
 
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/TestMultipartRequest'
-
+              type: "object"
+              required:
+                - prompt
+              properties:
+                prompt:
+                  type: "string"
+                count:
+                  type: "string"
+                files:
+                  type: "string"
       responses:
         "200":
           description: |-
@@ -43,3 +51,10 @@ components:
       properties:
         prompt:
           type: "string"
+        count:
+          type: "integer"
+          format: "int32"
+        files:
+          type: "array"
+          items:
+            {}
