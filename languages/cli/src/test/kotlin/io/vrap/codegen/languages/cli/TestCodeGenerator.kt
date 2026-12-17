@@ -27,6 +27,39 @@ class TestCodeGenerator {
         }
     }
 
+    /* Generates scoped resources from a small RAML file (src/test/resources/scoped-api.raml) and checks that
+    - exactly these files are generated (in-store/products must not get any, its collection URL has no methods)
+    - each file is the same as the one in the CLI repo (copied to src/test/resources/expected/in-store/carts/
+      and src/test/resources/expected/as-associate/approval-rules/)
+     */
+    @Test
+    fun generatesScopedCommands(@TempDir outputFolder: Path) {
+        generate(Paths.get("src/test/resources/scoped-api.raml"), outputFolder)
+        val expectedFiles = listOf(
+            "in-store/carts/list.ts",
+            "in-store/carts/get.ts",
+            "in-store/carts/create.ts",
+            "in-store/carts/update.ts",
+            "in-store/carts/delete.ts",
+            "as-associate/approval-rules/list.ts",
+            "as-associate/approval-rules/get.ts",
+            "as-associate/approval-rules/create.ts",
+            "as-associate/approval-rules/update.ts",
+        )
+
+        val generatedFiles = outputFolder.toFile().walk()
+            .filter { it.isFile }
+            .map { it.relativeTo(outputFolder.toFile()).invariantSeparatorsPath }
+            .toList()
+        assertEquals(expectedFiles.sorted(), generatedFiles.sorted(), "generated files")
+
+        for (file in expectedFiles) {
+            val expected = Paths.get("src/test/resources/expected/$file").toFile().readText()
+            val actual = outputFolder.resolve(file).toFile().readText()
+            assertEquals(expected, actual, file)
+        }
+    }
+
     /* Generates from the real commercetools API spec, to look at the output manually
     Runs only when TEST_RAML_FILE is set (e.g. to .../commercetools-api-reference/api-specs/api/api.raml)
      */

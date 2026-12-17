@@ -17,8 +17,9 @@ import io.vrap.rmf.raml.model.types.QueryParameter
 /* Generates one CLI command file per API method, for the `sphere` topic.
  The framework calls render once for every method of every resource in the spec (MethodGenerator in CliModule), the same way the TypeScript SDK's
  RequestBuilder is called once per resource.
- Not handled yet: actions (e.g. /carts/replicate), nested resources (e.g. /orders/edits), scoped resources (e.g. /in-store/key={storeKey}/carts)
- and the project endpoint itself.
+ Scoped resources (e.g. /{projectKey}/in-store/key={storeKey}/carts) have the same
+ five commands in a folder of their own (in-store/carts/list.ts, ...), plus a `scope` block with the prefix and its flags (--store-key).
+ Not handled yet: actions (e.g. /carts/replicate), nested resources (e.g. /orders/edits) and the project endpoint itself.
  */
 
 class CommandRenderer : MethodRenderer {
@@ -26,8 +27,10 @@ class CommandRenderer : MethodRenderer {
     override fun render(type: Method): TemplateFile {
         val resource = type.resource()
         val collection = collectionOf(resource) ?: return noFile()
+        if (collection.methods.isEmpty()) return noFile()
+        val scope = scopeOf(collection)
         val name = collection.relativeUri.template.removePrefix("/")
-        if (name in NOT_GENERATED) return noFile()
+        if (name in (if (scope == null) NOT_GENERATED else NOT_GENERATED_IN_SCOPES)) return noFile()
 
         val verb = verbOf(type.methodName, isItem = resource != collection) ?: return noFile()
         val identifier = identifierOf(collection)
@@ -40,6 +43,7 @@ class CommandRenderer : MethodRenderer {
             name = name,
             verb = verb,
             identifier = if (identifierMethod != null) identifier?.name else null,
+            scope = scope?.let { it to collection.parent()!! },
             queryParameters = type.queryParameters + (identifierMethod?.queryParameters ?: emptyList()),
         )
     }
@@ -48,24 +52,52 @@ class CommandRenderer : MethodRenderer {
         name: String,
         verb: String,
         identifier: String?,
+        scope: Pair<Scope, Resource>?,
         queryParameters: List<QueryParameter>,
     ): TemplateFile {
         val factory = "makeSphere${verb.replaceFirstChar { it.uppercase() }}Command"
         val query = queryItems(verb, queryParameters)
+        val unversioned = verb == "delete" && queryParameters.none { it.name == "version" }
+
+        val relativePath = (scope?.let { "${it.first.topic}/" } ?: "") + "$name/$verb.ts"
+        val toSrc = "../".repeat(relativePath.split("/").size + 1)
 
         val content = """
             |$HEADER
-            |import { $factory } from "../../../common/crud/$verb.js";
+            |import { $factory } from "${toSrc}common/crud/$verb.js";
             |export default $factory({
             |  endpoint: "$name",
             |  displayName: "${displayName(name)}",${if (identifier != null) """
-            |${identifierLine(identifier)}""" else ""}${if (query.isNotEmpty()) """
-            |${queryLine(query)}""" else ""}
+            |${identifierLine(identifier)}""" else ""}${if (scope != null) """
+            |${scopeBlock(scope.second)}""" else ""}${if (unversioned) """
+            |  unversioned: true,""" else ""}${if (query.isNotEmpty()) """
+            |${arrayLine("query", query, indent = "  ")}""" else ""}
             |});
             """.trimMargin() + "\n"
 
-        return TemplateFile(relativePath = "$name/$verb.ts", content = content)
+        return TemplateFile(relativePath = relativePath, content = content)
     }
+
+    private fun scopeBlock(scopeResource: Resource): String {
+        val variables = scopeResource.fullUri.variables.filter { it != "projectKey" }
+        val path = scopeResource.fullUri.template
+            .removePrefix("$PROJECT/")
+            .replace(URI_VARIABLE) { "{${kebabCase(it.groupValues[1])}}" }
+        val params = variables.map {
+            listOf("""flag: "${kebabCase(it)}"""", """description: "${SCOPE_PARAM_DESCRIPTIONS[it] ?: it}"""")
+        }
+        return """
+            |  scope: {
+            |    path: "$path",
+            |${arrayLine("params", params, indent = "    ")}
+            |  },
+            """.trimMargin()
+    }
+
+    private data class Scope(val topic: String, val path: String)
+
+    private fun scopeOf(collection: Resource): Scope? =
+        SCOPES.firstOrNull { it.path == collection.parent()?.fullUri?.template }
 
     private fun identifierLine(identifier: String): String =
         if (identifier == "key") "  supportsKey: true,"
@@ -76,11 +108,13 @@ class CommandRenderer : MethodRenderer {
     /{projectKey}/categories/{ID} -> /{projectKey}/categories
     /{projectKey}/categories/key={key} -> /{projectKey}/categories
     /{projectKey}/orders/order-number={orderNumber} -> /{projectKey}/orders
-    Returns null for anything else (actions, nested and scoped resources), which isn't handled yet
+    /{projectKey}/in-store/key={storeKey}/carts/{ID} -> /{projectKey}/in-store/key={storeKey}/carts
+    Returns null for anything else (actions and nested resources), which isn't handled yet
     */
     private fun collectionOf(resource: Resource): Resource? {
         val parent = resource.parent() ?: return null
-        if (parent.fullUri.template == PROJECT && STATIC_SEGMENT.matches(resource.relativeUri.template)) {
+        val parentIsProjectOrScope = parent.fullUri.template == PROJECT || SCOPES.any { it.path == parent.fullUri.template }
+        if (parentIsProjectOrScope && STATIC_SEGMENT.matches(resource.relativeUri.template)) {
             return resource
         }
         val parentIsCollection = collectionOf(parent) == parent
@@ -134,15 +168,15 @@ class CommandRenderer : MethodRenderer {
         return parts
     }
 
-    private fun queryLine(items: List<List<String>>): String {
+    private fun arrayLine(key: String, items: List<List<String>>, indent: String): String {
         val rendered = items.map { "{ ${it.joinToString(", ")} }" }
-        val oneLine = "  query: [${rendered.joinToString(", ")}],"
+        val oneLine = "$indent$key: [${rendered.joinToString(", ")}],"
         val alwaysBreak = items.size > 1 && items.all { it.size > 1 }
         if (!alwaysBreak && oneLine.length <= 100) return oneLine
         return """
-            |  query: [
-            ${rendered.joinToString("\n") { "|    $it," }}
-            |  ],
+            |$indent$key: [
+            ${rendered.joinToString("\n") { "|$indent  $it," }}
+            |$indent],
             """.trimMargin()
     }
 
@@ -190,6 +224,22 @@ class CommandRenderer : MethodRenderer {
          - `custom-objects` is addressed by /{container}/{key} and needs its own rule (not handled yet)
          */
         private val NOT_GENERATED = setOf("custom-objects", "me", "graphql", "login")
+
+        private val NOT_GENERATED_IN_SCOPES = setOf("me", "login")
+
+        private val SCOPES = listOf(
+            Scope(topic = "in-store", path = "/{projectKey}/in-store/key={storeKey}"),
+            Scope(topic = "as-associate", path = "/{projectKey}/as-associate/{associateId}"),
+            Scope(topic = "as-associate", path = "/{projectKey}/as-associate/{associateId}/in-business-unit/key={businessUnitKey}"),
+        )
+
+        private val SCOPE_PARAM_DESCRIPTIONS = mapOf(
+            "storeKey" to "Key of the Store",
+            "associateId" to "ID of the Associate",
+            "businessUnitKey" to "Key of the Business Unit",
+        )
+
+        private val URI_VARIABLE = Regex("\\{([A-Za-z]+)}")
 
         private val DISPLAY_NAMES = mapOf(
             "api-clients" to "API Clients",
