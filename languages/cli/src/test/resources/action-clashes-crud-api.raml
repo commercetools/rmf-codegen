@@ -1,0 +1,12 @@
+#%RAML 1.0
+---
+title: action clashing with a CRUD verb test api
+mediaType: application/json
+
+/{projectKey}:
+  uriParameters:
+    projectKey: string
+  /zones:
+    get:
+    /list:
+      post:

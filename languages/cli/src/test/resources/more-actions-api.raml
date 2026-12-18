@@ -1,0 +1,99 @@
+#%RAML 1.0
+---
+title: more actions test api
+# Not from the real spec: the kinds of actions which actions-api.raml doesn't have.
+#   POST   /orders/{ID}/ship, /orders/order-number={orderNumber}/ship   on one item, by ID and by the alternate identifier
+#   DELETE /orders/{ID}/lock, PUT /orders/{ID}/lock                     DELETE and PUT actions (lock.ts, lock-put.ts)
+#   PUT    /orders/tracking-id={trackingId}, DELETE ...                 lookups with PUT and DELETE (put-by-, delete-by-)
+#   GET    /orders/{ID}/{lineItemId}                                    no name in the path: get-by-id
+#   POST   /orders/recalculate                                          no body, and a query parameter named like a CLI flag (debug)
+#   POST   /as-associate/{associateId}/orders/quotes                    the as-associate scope without a business unit
+# Methods which must not get an action command:
+#   /payments/sessions/...                  a nested resource found by its key= URL (no {ID})
+#   POST /me/replicate                      `me` isn't generated
+#   POST /in-store/key={storeKey}/me/carts/replicate   `me` isn't generated inside scopes
+#   POST /quotes/replicate                  its collection has no methods
+mediaType: application/json
+types:
+  OrderShipDraft: object
+  OrderLockDraft: object
+  TrackingDraft: object
+  QuoteOrderDraft: object
+
+/{projectKey}:
+  uriParameters:
+    projectKey: string
+  /orders:
+    get:
+    /order-number={orderNumber}:
+      uriParameters:
+        orderNumber: string
+      get:
+      post:
+        body:
+          type: OrderShipDraft
+      delete:
+      /ship:
+        post:
+          body:
+            type: OrderShipDraft
+    /{ID}:
+      uriParameters:
+        ID: string
+      /ship:
+        post:
+          body:
+            type: OrderShipDraft
+      /lock:
+        put:
+          body:
+            type: OrderLockDraft
+        delete:
+      /{lineItemId}:
+        uriParameters:
+          lineItemId: string
+        get:
+    /tracking-id={trackingId}:
+      uriParameters:
+        trackingId: string
+      put:
+        body:
+          type: TrackingDraft
+      delete:
+    /recalculate:
+      post:
+        queryParameters:
+          debug?: boolean
+  /payments:
+    get:
+    /sessions:
+      get:
+      /key={key}:
+        uriParameters:
+          key: string
+        get:
+        /confirm:
+          post:
+  /me:
+    get:
+    /replicate:
+      post:
+  /quotes:
+    /replicate:
+      post:
+  /in-store/key={storeKey}:
+    uriParameters:
+      storeKey: string
+    /me:
+      get:
+      /carts/replicate:
+        post:
+  /as-associate/{associateId}:
+    uriParameters:
+      associateId: string
+    /orders:
+      get:
+      /quotes:
+        post:
+          body:
+            type: QuoteOrderDraft

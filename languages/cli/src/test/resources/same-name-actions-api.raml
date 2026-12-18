@@ -1,0 +1,69 @@
+#%RAML 1.0
+---
+title: actions with the same name test api
+# Not from the real spec: actions whose names from the path are the same, to check how they are told apart.
+#   GET  /zones/types               -> types.ts               (fewer path parameters, keeps the name)
+#   GET  /zones/types/{zoneType}    -> types-by-zone-type.ts  (suffix from its last path parameter)
+#   GET  /zones/recalculate         -> recalculate.ts         (same path parameters: GET comes first, keeps the name)
+#   POST /zones/recalculate         -> recalculate-post.ts    (suffix from the HTTP method)
+#   GET  /zones/{ID}/recalculate    -> recalculate-by-id.ts   (on one item, next to actions on the collection)
+#   POST /zones/{ID}/recalculate    -> recalculate-by-id-post.ts  (on one item and another method: both suffixes, so it
+#                                                                  doesn't get recalculate-post like the collection's POST)
+#   POST /zones/replicate           -> replicate.ts           (on the collection, keeps the name)
+#   POST /zones/{ID}/replicate      -> replicate-by-id.ts     (same name and method, but on one item)
+#   GET  /zones/{ID}/sync           -> sync.ts                (on one item, but fewer path parameters, keeps the name)
+#   GET  /zones/sync/{syncId}       -> sync-by-sync-id.ts     (on the collection: no -by-id, it has no ID to name)
+#   GET  /zones/zone-code={zoneCode} -> get-by-zone-code.ts   (a lookup, named after the method)
+#   POST /zones/zone-code={zoneCode} -> update-by-zone-code.ts
+mediaType: application/json
+types:
+  ZoneDraft: object
+
+/{projectKey}:
+  uriParameters:
+    projectKey: string
+  /zones:
+    get:
+    /types:
+      get:
+      /{zoneType}:
+        uriParameters:
+          zoneType: string
+        get:
+    /recalculate:
+      get:
+      post:
+    /replicate:
+      post:
+        body:
+          type: ZoneDraft
+    /{ID}/replicate:
+      uriParameters:
+        ID: string
+      post:
+        body:
+          type: ZoneDraft
+    /{ID}/recalculate:
+      uriParameters:
+        ID: string
+      get:
+      post:
+    /{ID}/sync:
+      uriParameters:
+        ID: string
+      get:
+    /sync/{syncId}:
+      uriParameters:
+        syncId: string
+      get:
+    /key={key}:
+      uriParameters:
+        key: string
+      get:
+    /zone-code={zoneCode}:
+      uriParameters:
+        zoneCode: string
+      get:
+      post:
+        body:
+          type: ZoneDraft

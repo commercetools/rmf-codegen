@@ -1,0 +1,189 @@
+#%RAML 1.0
+---
+title: actions test api
+# A small copy of the commercetools API spec with the different kinds of actions (methods below a collection that
+# aren't CRUD), each producing one command file:
+#   POST /carts/replicate                                  on the collection, with a body
+#   GET  /carts/customer-id={customerId}                   a lookup: get-by-customer-id, --customer-id flag
+#   POST /carts/customer-id={customerId}/merge             renamed by ACTION_NAMES to merge-anonymous
+#   GET  /business-units/{businessUnitId}/associates/...   on one item, by ID and by key (targets), with one more path parameter
+#   GET  /products/{ID}/product-selections                 on one item, by ID and by key, with query parameters
+#   GET  /subscriptions/{ID}/health                        on one item, by ID only
+#   POST /orders/import                                    next to a nested resource
+#   GET  /shipping-methods/matching-cart                   with a required query parameter
+#   POST /in-store/key={storeKey}/carts/replicate          scoped, one scope flag
+#   GET  /in-store/key={storeKey}/business-units/...       scoped, with targets
+#   POST /as-associate/{associateId}/in-business-unit/key={businessUnitKey}/carts/replicate   scoped, two scope flags
+# Methods which must not get an action command:
+#   POST /products/{ID}/images                             the body is an image, not JSON
+#   /orders/edits, /orders/edits/{ID}, /orders/edits/{ID}/apply   a nested resource (not generated yet)
+mediaType: application/json
+annotationTypes:
+  placeholderParam:
+    type: object
+    allowedTargets: TypeDeclaration
+    properties:
+      paramName: string
+      template: string
+      placeholder: string
+types:
+  ReplicaCartDraft: object
+  MyCartMergeDraft: object
+  OrderImportDraft: object
+  OrderEditDraft: object
+  OrderEditUpdate: object
+  OrderEditApply: object
+
+/{projectKey}:
+  uriParameters:
+    projectKey: string
+  /carts:
+    get:
+    /replicate:
+      post:
+        body:
+          type: ReplicaCartDraft
+    /customer-id={customerId}:
+      uriParameters:
+        customerId: string
+      get:
+        queryParameters:
+          expand?: string[]
+      /merge:
+        post:
+          body:
+            type: MyCartMergeDraft
+  /business-units:
+    get:
+    /key={key}/associates/{associateId}:
+      uriParameters:
+        key: string
+        associateId: string
+      get:
+    /{businessUnitId}/associates/{associateId}:
+      uriParameters:
+        businessUnitId: string
+        associateId: string
+      get:
+  /products:
+    get:
+    /key={key}:
+      uriParameters:
+        key: string
+      /product-selections:
+        get:
+          queryParameters:
+            withTotal?: boolean
+            expand?: string[]
+            sort?: string[]
+            limit?:
+              type: integer
+              default: 20
+            offset?:
+              type: integer
+              default: 0
+            where?: string[]
+            /^var[.][a-zA-Z0-9]+$/:
+              type: string[]
+              required: false
+              (placeholderParam):
+                paramName: predicateVar
+                template: var.<varName>
+                placeholder: varName
+    /{ID}:
+      uriParameters:
+        ID: string
+      /images:
+        post:
+          body:
+            image/jpeg:
+              type: file
+      /product-selections:
+        get:
+          queryParameters:
+            withTotal?: boolean
+            expand?: string[]
+            sort?: string[]
+            limit?:
+              type: integer
+              default: 20
+            offset?:
+              type: integer
+              default: 0
+            where?: string[]
+            /^var[.][a-zA-Z0-9]+$/:
+              type: string[]
+              required: false
+              (placeholderParam):
+                paramName: predicateVar
+                template: var.<varName>
+                placeholder: varName
+  /subscriptions:
+    get:
+    /{ID}/health:
+      uriParameters:
+        ID: string
+      get:
+  /orders:
+    get:
+    /import:
+      post:
+        body:
+          type: OrderImportDraft
+    /edits:
+      get:
+      post:
+        body:
+          type: OrderEditDraft
+      /{ID}:
+        uriParameters:
+          ID: string
+        get:
+        post:
+          body:
+            type: OrderEditUpdate
+        delete:
+          queryParameters:
+            version: integer
+        /apply:
+          post:
+            body:
+              type: OrderEditApply
+  /shipping-methods:
+    get:
+    /matching-cart:
+      get:
+        queryParameters:
+          cartId: string
+          expand?: string[]
+  /in-store/key={storeKey}:
+    uriParameters:
+      storeKey: string
+    /carts:
+      get:
+      /replicate:
+        post:
+          body:
+            type: ReplicaCartDraft
+    /business-units:
+      get:
+      /key={key}/associates/{associateId}:
+        uriParameters:
+          key: string
+          associateId: string
+        get:
+      /{businessUnitId}/associates/{associateId}:
+        uriParameters:
+          businessUnitId: string
+          associateId: string
+        get:
+  /as-associate/{associateId}/in-business-unit/key={businessUnitKey}:
+    uriParameters:
+      associateId: string
+      businessUnitKey: string
+    /carts:
+      get:
+      /replicate:
+        post:
+          body:
+            type: ReplicaCartDraft
