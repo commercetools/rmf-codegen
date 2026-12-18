@@ -1,0 +1,19 @@
+#%RAML 1.0
+---
+title: duplicate path test api
+# Both as-associate scopes go into the same folder (as-associate/). If both have a collection with the same
+# name, here `carts`, both would generate as-associate/carts/list.ts. The generator must refuse that.
+/{projectKey}:
+  uriParameters:
+    projectKey: string
+  /as-associate:
+    /{associateId}:
+      uriParameters:
+        associateId: string
+      /carts:
+        get:
+      /in-business-unit/key={businessUnitKey}:
+        uriParameters:
+          businessUnitKey: string
+        /carts:
+          get:
