@@ -231,6 +231,11 @@ class CommandRenderer : MethodRenderer {
          */
         private val NOT_GENERATED = setOf("custom-objects", "me", "graphql", "login")
 
+        /* Resources skipped inside a scope (in-store, as-associate):
+         - `me` (e.g. /in-store/key={storeKey}/me/carts): these endpoints act as the logged-in customer and need a customer
+           token, but the CLI signs in with API client credentials, so the commands couldn't work
+         - `login` (/in-store/key={storeKey}/login): signs a customer in, which the CLI doesn't offer
+         `graphql` and `custom-objects` don't exist inside scopes, so they aren't listed here. */
         private val NOT_GENERATED_IN_SCOPES = setOf("me", "login")
 
         private val SCOPES = listOf(
