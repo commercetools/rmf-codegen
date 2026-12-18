@@ -24,9 +24,14 @@ import io.vrap.rmf.raml.model.types.QueryParameter
 
 class CommandRenderer : MethodRenderer {
 
+    private val generatedPaths: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     override fun render(type: Method): TemplateFile {
         val resource = type.resource()
         val collection = collectionOf(resource) ?: return noFile()
+        // The five CRUD commands belong to a collection, so a collection URL without any methods gets no commands, including for its {ID} URL
+        // Example /in-store/key={storeKey}/product-projections has no methods, only a GET on
+        // /{ID} below it, and the CLI has no in-store/product-projections commands.
         if (collection.methods.isEmpty()) return noFile()
         val scope = scopeOf(collection)
         val name = collection.relativeUri.template.removePrefix("/")
@@ -60,6 +65,7 @@ class CommandRenderer : MethodRenderer {
         val unversioned = verb == "delete" && queryParameters.none { it.name == "version" }
 
         val relativePath = (scope?.let { "${it.first.topic}/" } ?: "") + "$name/$verb.ts"
+        check(generatedPaths.add(relativePath)) { "Two API methods generate the same CLI command file: $relativePath" }
         val toSrc = "../".repeat(relativePath.split("/").size + 1)
 
         val content = """

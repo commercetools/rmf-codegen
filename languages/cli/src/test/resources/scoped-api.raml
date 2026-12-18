@@ -1,8 +1,9 @@
 #%RAML 1.0
 ---
 title: scoped resources test api
-# A small copy of the commercetools API spec with two scoped resources:
+# A small copy of the commercetools API spec with one resource for each of the three scopes:
 #   /{projectKey}/in-store/key={storeKey}/carts                                              (one scope flag)
+#   /{projectKey}/as-associate/{associateId}/business-units                                   (one scope flag, no delete)
 #   /{projectKey}/as-associate/{associateId}/in-business-unit/key={businessUnitKey}/approval-rules (two scope flags, no delete)
 # and in-store/products, whose collection URL has no methods, so it must not get any commands.
 # The real spec is api-specs/api/api.raml in commercetools-api-reference.
@@ -79,6 +80,43 @@ annotationTypes:
     /{associateId}:
       uriParameters:
         associateId: string
+      /business-units:
+        get:
+          queryParameters:
+            expand?: string[]
+            sort?: string[]
+            limit?: integer
+            offset?: integer
+            withTotal?: boolean
+            where?: string[]
+            /^var[.][a-zA-Z0-9]+$/:
+              type: string[]
+              required: false
+              (placeholderParam):
+                paramName: predicateVar
+                template: var.<varName>
+                placeholder: varName
+        post:
+          queryParameters:
+            expand?: string[]
+        /key={key}:
+          uriParameters:
+            key: string
+          get:
+            queryParameters:
+              expand?: string[]
+          post:
+            queryParameters:
+              expand?: string[]
+        /{ID}:
+          uriParameters:
+            ID: string
+          get:
+            queryParameters:
+              expand?: string[]
+          post:
+            queryParameters:
+              expand?: string[]
       /in-business-unit/key={businessUnitKey}:
         uriParameters:
           businessUnitKey: string
