@@ -9,14 +9,13 @@ title: actions test api
 #   GET  /business-units/{businessUnitId}/associates/...   on one item, by ID and by key (targets), with one more path parameter
 #   GET  /products/{ID}/product-selections                 on one item, by ID and by key, with query parameters
 #   GET  /subscriptions/{ID}/health                        on one item, by ID only
-#   POST /orders/import                                    next to a nested resource
+#   POST /orders/import                                    on the collection (nested resources are in nested-api.raml)
 #   GET  /shipping-methods/matching-cart                   with a required query parameter
 #   POST /in-store/key={storeKey}/carts/replicate          scoped, one scope flag
 #   GET  /in-store/key={storeKey}/business-units/...       scoped, with targets
 #   POST /as-associate/{associateId}/in-business-unit/key={businessUnitKey}/carts/replicate   scoped, two scope flags
 # Methods which must not get an action command:
 #   POST /products/{ID}/images                             the body is an image, not JSON
-#   /orders/edits, /orders/edits/{ID}, /orders/edits/{ID}/apply   a nested resource (not generated yet)
 mediaType: application/json
 annotationTypes:
   placeholderParam:
@@ -30,9 +29,6 @@ types:
   ReplicaCartDraft: object
   MyCartMergeDraft: object
   OrderImportDraft: object
-  OrderEditDraft: object
-  OrderEditUpdate: object
-  OrderEditApply: object
 
 /{projectKey}:
   uriParameters:
@@ -130,25 +126,6 @@ types:
       post:
         body:
           type: OrderImportDraft
-    /edits:
-      get:
-      post:
-        body:
-          type: OrderEditDraft
-      /{ID}:
-        uriParameters:
-          ID: string
-        get:
-        post:
-          body:
-            type: OrderEditUpdate
-        delete:
-          queryParameters:
-            version: integer
-        /apply:
-          post:
-            body:
-              type: OrderEditApply
   /shipping-methods:
     get:
     /matching-cart:

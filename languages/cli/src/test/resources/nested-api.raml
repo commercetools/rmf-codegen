@@ -1,0 +1,126 @@
+#%RAML 1.0
+---
+title: nested resources test api
+# /orders/edits mirrors the real spec. Also: nested twice (previews), nested in a scope with a key= action,
+# below `me` (not generated) and without an {ID} URL (payments/sessions stays actions of payments).
+mediaType: application/json
+annotationTypes:
+  placeholderParam:
+    type: object
+    allowedTargets: TypeDeclaration
+    properties:
+      paramName: string
+      template: string
+      placeholder: string
+types:
+  OrderImportDraft: object
+  OrderEditDraft: object
+  OrderEditUpdate: object
+  OrderEditApply: object
+
+/{projectKey}:
+  uriParameters:
+    projectKey: string
+  /orders:
+    get:
+    /import:
+      post:
+        body:
+          type: OrderImportDraft
+    /edits:
+      get:
+        queryParameters:
+          expand?: string[]
+          sort?: string[]
+          limit?: integer
+          offset?: integer
+          withTotal?: boolean
+          where?: string[]
+          /^var[.][a-zA-Z0-9]+$/:
+            type: string[]
+            required: false
+            (placeholderParam):
+              paramName: predicateVar
+              template: var.<varName>
+              placeholder: varName
+      post:
+        queryParameters:
+          expand?: string[]
+        body:
+          type: OrderEditDraft
+      /key={key}:
+        uriParameters:
+          key: string
+        get:
+          queryParameters:
+            expand?: string[]
+        post:
+          queryParameters:
+            expand?: string[]
+          body:
+            type: OrderEditUpdate
+        delete:
+          queryParameters:
+            version: integer
+            expand?: string[]
+      /{ID}:
+        uriParameters:
+          ID: string
+        get:
+          queryParameters:
+            expand?: string[]
+        post:
+          queryParameters:
+            expand?: string[]
+          body:
+            type: OrderEditUpdate
+        delete:
+          queryParameters:
+            version: integer
+            expand?: string[]
+        /apply:
+          post:
+            body:
+              type: OrderEditApply
+      /previews:
+        get:
+        /{ID}:
+          uriParameters:
+            ID: string
+          get:
+  /payments:
+    get:
+    /sessions:
+      get:
+      /key={key}:
+        uriParameters:
+          key: string
+        get:
+        /confirm:
+          post:
+  /me:
+    get:
+    /carts:
+      get:
+      /{ID}:
+        uriParameters:
+          ID: string
+        get:
+  /in-store/key={storeKey}:
+    uriParameters:
+      storeKey: string
+    /orders:
+      get:
+      /edits:
+        get:
+        /key={key}:
+          uriParameters:
+            key: string
+          /apply:
+            post:
+        /{ID}:
+          uriParameters:
+            ID: string
+          get:
+          /apply:
+            post:

@@ -1,0 +1,22 @@
+#%RAML 1.0
+---
+title: action clashing with a nested resource test api
+mediaType: application/json
+
+/{projectKey}:
+  uriParameters:
+    projectKey: string
+  /orders:
+    get:
+    /{ID}:
+      uriParameters:
+        ID: string
+      get:
+      /edits:
+        get:
+    /edits:
+      get:
+      /{ID}:
+        uriParameters:
+          ID: string
+        get:

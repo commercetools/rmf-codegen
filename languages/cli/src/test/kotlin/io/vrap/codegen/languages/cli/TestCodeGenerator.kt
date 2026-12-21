@@ -64,8 +64,8 @@ class TestCodeGenerator {
     }
 
     /* Generates actions from a small RAML file (src/test/resources/actions-api.raml) and checks that
-    - exactly these files are generated: the image upload (non-JSON body) and the nested orders/edits resource get no action
-      commands, the collections only get their list.ts
+    - exactly these files are generated: the image upload (non-JSON body) gets no action command, the collections only get
+      their list.ts
     - each action file is the same as the one in the CLI repo (copied to src/test/resources/expected/)
     It covers actions on a collection, lookups (customer-id=), actions on one item by ID and key (targets), required and
     default query parameters, ACTION_NAMES, and actions in all scopes.
@@ -145,8 +145,8 @@ class TestCodeGenerator {
     }
 
     /* The kinds of actions which actions-api.raml doesn't have (src/test/resources/more-actions-api.raml), see the comment
-    at the top of the RAML file. Checks that exactly these files are generated (no actions for the nested payments/sessions,
-    `me`, the scoped `me` and quotes, whose collection has no methods), and what each action file contains below its import line.
+    at the top of the RAML file. Checks that exactly these files are generated (no actions for `me`, the scoped `me` and quotes,
+    whose collection has no methods), and what each action file contains below its import line.
      */
     @Test
     fun generatesMoreKindsOfActions(@TempDir outputFolder: Path) {
@@ -209,7 +209,7 @@ class TestCodeGenerator {
                 |  body: true,
                 """,
         )
-        val listFiles = listOf("orders/list.ts", "payments/list.ts", "as-associate/orders/list.ts")
+        val listFiles = listOf("orders/list.ts", "as-associate/orders/list.ts")
 
         assertEquals((expected.keys + listFiles).sorted(), generatedFiles(outputFolder), "generated files")
 
@@ -217,6 +217,103 @@ class TestCodeGenerator {
             val actual = outputFolder.resolve(file).toFile().readLines().drop(3).dropLast(1).joinToString("\n")
             assertEquals(config.trimMargin(), actual, file)
         }
+    }
+
+    // Nested resources (src/test/resources/nested-api.raml); orders/edits must match the CLI repo (expected/orders/edits/)
+    @Test
+    fun generatesNestedCommands(@TempDir outputFolder: Path) {
+        generate(Paths.get("src/test/resources/nested-api.raml"), outputFolder)
+        val cliFiles = listOf("list", "get", "create", "update", "delete", "apply").map { "orders/edits/$it.ts" }
+        val otherFiles = listOf(
+            "orders/list.ts",
+            "orders/import.ts",
+            "orders/edits/previews/list.ts",
+            "orders/edits/previews/get.ts",
+            "payments/list.ts",
+            "payments/sessions.ts",
+            "payments/sessions-by-key.ts",
+            "payments/sessions-confirm.ts",
+            "in-store/orders/list.ts",
+            "in-store/orders/edits/list.ts",
+            "in-store/orders/edits/get.ts",
+            "in-store/orders/edits/apply.ts",
+        )
+
+        assertEquals((cliFiles + otherFiles).sorted(), generatedFiles(outputFolder), "generated files")
+
+        for (file in cliFiles) {
+            val expected = Paths.get("src/test/resources/expected/$file").toFile().readText()
+            val actual = outputFolder.resolve(file).toFile().readText()
+            assertEquals(expected, actual, file)
+        }
+
+        val expected = mapOf(
+            "orders/edits/previews/get.ts" to """
+                |import { makeSphereGetCommand } from "../../../../../common/crud/get.js";
+                |export default makeSphereGetCommand({
+                |  endpoint: "orders/edits/previews",
+                |  displayName: "Order Edit Previews",
+                |});
+                """,
+            "in-store/orders/edits/get.ts" to """
+                |import { makeSphereGetCommand } from "../../../../../common/crud/get.js";
+                |export default makeSphereGetCommand({
+                |  endpoint: "orders/edits",
+                |  displayName: "Order Edits",
+                |  scope: {
+                |    path: "in-store/key={store-key}",
+                |    params: [{ flag: "store-key", description: "Key of the Store" }],
+                |  },
+                |});
+                """,
+            "in-store/orders/edits/apply.ts" to """
+                |import { makeSphereOperationCommand } from "../../../../../common/crud/operation.js";
+                |export default makeSphereOperationCommand({
+                |  description: "Apply (POST /in-store/key={store-key}/orders/edits/{id}/apply)",
+                |  method: "POST",
+                |  params: [{ flag: "store-key", description: "Key of the Store" }],
+                |  targets: [
+                |    {
+                |      flag: "id",
+                |      description: "ID of the Order Edit",
+                |      path: "/in-store/key={store-key}/orders/edits/{id}/apply",
+                |    },
+                |    {
+                |      flag: "key",
+                |      description: "Key of the Order Edit",
+                |      path: "/in-store/key={store-key}/orders/edits/key={key}/apply",
+                |    },
+                |  ],
+                |});
+                """,
+            "payments/sessions-confirm.ts" to """
+                |import { makeSphereOperationCommand } from "../../../common/crud/operation.js";
+                |export default makeSphereOperationCommand({
+                |  description: "Sessions confirm (POST /payments/sessions/key={key}/confirm)",
+                |  method: "POST",
+                |  path: "/payments/sessions/key={key}/confirm",
+                |  params: [{ flag: "key", description: "Key" }],
+                |});
+                """,
+        )
+        for ((file, content) in expected) {
+            val actual = outputFolder.resolve(file).toFile().readLines().drop(1).joinToString("\n")
+            assertEquals(content.trimMargin(), actual, file)
+        }
+    }
+
+    // GET /orders/{ID}/edits would be orders/edits.ts next to the nested orders/edits/ folder
+    @Test
+    fun failsWhenAnActionHasTheNameOfANestedResource() {
+        val error = assertThrows(IllegalStateException::class.java) { renderAll("src/test/resources/nested-clash-api.raml") }
+        assertTrue(error.message!!.contains("Action \"edits\" on orders clashes"), error.message)
+    }
+
+    // HEAD is skipped, any other method without a CRUD verb (PUT /orders/edits) stops the generation
+    @Test
+    fun failsOnAMethodWithoutACommand() {
+        val error = assertThrows(IllegalStateException::class.java) { renderAll("src/test/resources/unsupported-method-api.raml") }
+        assertTrue(error.message!!.contains("Unsupported method PUT on /{projectKey}/orders/edits"), error.message)
     }
 
     // An action named like a CRUD command (POST /zones/list, src/test/resources/action-clashes-crud-api.raml) stops the generation
