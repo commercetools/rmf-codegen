@@ -1,14 +1,5 @@
 package io.vrap.codegen.languages.cli
 
-/* The config object passed to a command factory, e.g. `makeSphereGetCommand({ endpoint: "carts", ... })`.
- The CLI repo formats its files with prettier (printWidth 100), and the generated files have to look exactly like that,
- so the config is kept as a small tree of values and written out by `render` following the same rules prettier uses:
- - a value stays on one line if the whole line fits into 100 characters
- - otherwise an object or array is broken, one property / element per line, and each of these is tried on one line again
- - a string that doesn't fit moves to its own line below the property name (`description:\n    "..."`)
- - an array of 2+ objects that all have 2+ properties is always broken (prettier's rule for "matrix-like" arrays),
-   and an object or array containing something that is always broken is broken as well
- */
 sealed interface ConfigValue
 
 data class Str(val value: String) : ConfigValue
