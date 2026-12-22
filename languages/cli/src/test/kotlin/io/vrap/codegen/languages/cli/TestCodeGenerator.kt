@@ -54,17 +54,192 @@ class TestCodeGenerator {
             "as-associate/approval-rules/update.ts",
         )
 
-        val generatedFiles = outputFolder.toFile().walk()
-            .filter { it.isFile }
-            .map { it.relativeTo(outputFolder.toFile()).invariantSeparatorsPath }
-            .toList()
-        assertEquals(expectedFiles.sorted(), generatedFiles.sorted(), "generated files")
+        assertEquals(expectedFiles.sorted(), generatedFiles(outputFolder), "generated files")
 
         for (file in expectedFiles) {
             val expected = Paths.get("src/test/resources/expected/$file").toFile().readText()
             val actual = outputFolder.resolve(file).toFile().readText()
             assertEquals(expected, actual, file)
         }
+    }
+
+    /* Generates actions from a small RAML file (src/test/resources/actions-api.raml) and checks that
+    - exactly these files are generated: the image upload (non-JSON body) and the nested orders/edits resource get no action
+      commands, the collections only get their list.ts
+    - each action file is the same as the one in the CLI repo (copied to src/test/resources/expected/)
+    It covers actions on a collection, lookups (customer-id=), actions on one item by ID and key (targets), required and
+    default query parameters, ACTION_NAMES, and actions in all scopes.
+     */
+    @Test
+    fun generatesActionCommands(@TempDir outputFolder: Path) {
+        generate(Paths.get("src/test/resources/actions-api.raml"), outputFolder)
+        val actionFiles = listOf(
+            "carts/replicate.ts",
+            "carts/get-by-customer-id.ts",
+            "carts/merge-anonymous.ts",
+            "business-units/get-associate.ts",
+            "products/list-product-selections.ts",
+            "subscriptions/get-health.ts",
+            "orders/import.ts",
+            "shipping-methods/list-matching-cart.ts",
+            "in-store/carts/replicate.ts",
+            "in-store/business-units/get-associate.ts",
+            "as-associate/carts/replicate.ts",
+        )
+        val listFiles = listOf(
+            "carts", "business-units", "products", "subscriptions", "orders", "shipping-methods",
+            "in-store/carts", "in-store/business-units", "as-associate/carts",
+        ).map { "$it/list.ts" }
+
+        assertEquals((actionFiles + listFiles).sorted(), generatedFiles(outputFolder), "generated files")
+
+        for (file in actionFiles) {
+            val expected = Paths.get("src/test/resources/expected/$file").toFile().readText()
+            val actual = outputFolder.resolve(file).toFile().readText()
+            assertEquals(expected, actual, file)
+        }
+    }
+
+    /* Actions with the same name from the path (src/test/resources/same-name-actions-api.raml) get different file names:
+    the one with fewer path parameters keeps the name, the others get a suffix for each difference: their last path parameter,
+    -by-id for an action on one item next to ones on the collection, and the HTTP method. GET and POST on both the
+    collection and one item give four different files (recalculate, recalculate-post, recalculate-by-id, recalculate-by-id-post).
+    A lookup is named after its HTTP method (get-by-zone-code, update-by-zone-code).
+     */
+    @Test
+    fun givesActionsWithTheSameNameDifferentFiles(@TempDir outputFolder: Path) {
+        generate(Paths.get("src/test/resources/same-name-actions-api.raml"), outputFolder)
+        assertEquals(
+            listOf(
+                "zones/get-by-zone-code.ts", "zones/list.ts",
+                "zones/recalculate-by-id-post.ts", "zones/recalculate-by-id.ts", "zones/recalculate-post.ts", "zones/recalculate.ts",
+                "zones/replicate-by-id.ts", "zones/replicate.ts", "zones/sync-by-sync-id.ts", "zones/sync.ts",
+                "zones/types-by-zone-type.ts", "zones/types.ts", "zones/update-by-zone-code.ts",
+            ),
+            generatedFiles(outputFolder),
+        )
+        // the collection's replicate keeps its path, the item's one gets the --id target
+        assertTrue(outputFolder.resolve("zones/replicate.ts").toFile().readText().contains("path: \"/zones/replicate\""))
+        assertTrue(outputFolder.resolve("zones/replicate-by-id.ts").toFile().readText().contains("path: \"/zones/{id}/replicate\""))
+    }
+
+    /* An action addressed by key only shows key={key} in its description, and the target's description uses the singular
+    of a name ending in -ies (src/test/resources/action-descriptions-api.raml).
+     */
+    @Test
+    fun describesKeyOnlyActions(@TempDir outputFolder: Path) {
+        generate(Paths.get("src/test/resources/action-descriptions-api.raml"), outputFolder)
+        val expected = """
+            |${CommandRenderer.HEADER}
+            |import { makeSphereOperationCommand } from "../../../common/crud/operation.js";
+            |export default makeSphereOperationCommand({
+            |  description: "Rebuild (POST /categories/key={key}/rebuild)",
+            |  method: "POST",
+            |  targets: [
+            |    { flag: "key", description: "Key of the Category", path: "/categories/key={key}/rebuild" },
+            |  ],
+            |  body: true,
+            |});
+            |""".trimMargin()
+        assertEquals(expected, outputFolder.resolve("categories/rebuild.ts").toFile().readText())
+    }
+
+    /* The kinds of actions which actions-api.raml doesn't have (src/test/resources/more-actions-api.raml), see the comment
+    at the top of the RAML file. Checks that exactly these files are generated (no actions for the nested payments/sessions,
+    `me`, the scoped `me` and quotes, whose collection has no methods), and what each action file contains below its import line.
+     */
+    @Test
+    fun generatesMoreKindsOfActions(@TempDir outputFolder: Path) {
+        generate(Paths.get("src/test/resources/more-actions-api.raml"), outputFolder)
+        val expected = mapOf(
+            "orders/ship.ts" to """
+                |  description: "Ship (POST /orders/{id}/ship)",
+                |  method: "POST",
+                |  targets: [
+                |    { flag: "id", description: "ID of the Order", path: "/orders/{id}/ship" },
+                |    {
+                |      flag: "order-number",
+                |      description: "Order number of the Order",
+                |      path: "/orders/order-number={order-number}/ship",
+                |    },
+                |  ],
+                |  body: true,
+                """,
+            "orders/lock.ts" to """
+                |  description: "Lock (DELETE /orders/{id}/lock)",
+                |  method: "DELETE",
+                |  targets: [{ flag: "id", description: "ID of the Order", path: "/orders/{id}/lock" }],
+                """,
+            "orders/lock-put.ts" to """
+                |  description: "Lock put (PUT /orders/{id}/lock)",
+                |  method: "PUT",
+                |  targets: [{ flag: "id", description: "ID of the Order", path: "/orders/{id}/lock" }],
+                |  body: true,
+                """,
+            "orders/put-by-tracking-id.ts" to """
+                |  description: "Put by tracking id (PUT /orders/tracking-id={tracking-id})",
+                |  method: "PUT",
+                |  path: "/orders/tracking-id={tracking-id}",
+                |  params: [{ flag: "tracking-id", description: "Tracking ID" }],
+                |  body: true,
+                """,
+            "orders/delete-by-tracking-id.ts" to """
+                |  description: "Delete by tracking id (DELETE /orders/tracking-id={tracking-id})",
+                |  method: "DELETE",
+                |  path: "/orders/tracking-id={tracking-id}",
+                |  params: [{ flag: "tracking-id", description: "Tracking ID" }],
+                """,
+            "orders/get-by-id.ts" to """
+                |  description: "Get by id (GET /orders/{id}/{line-item-id})",
+                |  method: "GET",
+                |  params: [{ flag: "line-item-id", description: "Line item ID" }],
+                |  targets: [{ flag: "id", description: "ID of the Order", path: "/orders/{id}/{line-item-id}" }],
+                """,
+            "orders/recalculate.ts" to """
+                |  description: "Recalculate (POST /orders/recalculate)",
+                |  method: "POST",
+                |  path: "/orders/recalculate",
+                |  query: [{ name: "debug", flag: "api-debug", type: "boolean" }],
+                """,
+            "as-associate/orders/create-from-quote.ts" to """
+                |  description: "Create from quote (POST /as-associate/{associate-id}/orders/quotes)",
+                |  method: "POST",
+                |  path: "/as-associate/{associate-id}/orders/quotes",
+                |  params: [{ flag: "associate-id", description: "ID of the Associate" }],
+                |  body: true,
+                """,
+        )
+        val listFiles = listOf("orders/list.ts", "payments/list.ts", "as-associate/orders/list.ts")
+
+        assertEquals((expected.keys + listFiles).sorted(), generatedFiles(outputFolder), "generated files")
+
+        for ((file, config) in expected) {
+            val actual = outputFolder.resolve(file).toFile().readLines().drop(3).dropLast(1).joinToString("\n")
+            assertEquals(config.trimMargin(), actual, file)
+        }
+    }
+
+    // An action named like a CRUD command (POST /zones/list, src/test/resources/action-clashes-crud-api.raml) stops the generation
+    @Test
+    fun failsWhenAnActionHasTheNameOfACrudCommand() {
+        val error = assertThrows(IllegalStateException::class.java) { renderAll("src/test/resources/action-clashes-crud-api.raml") }
+        assertTrue(error.message!!.contains("Action \"list\" on zones clashes"), error.message)
+    }
+
+    // A path segment no action name can be made from ({name}.json, src/test/resources/unsupported-segment-api.raml) stops the generation
+    @Test
+    fun failsOnAnUnsupportedPathSegment() {
+        val error = assertThrows(IllegalStateException::class.java) { renderAll("src/test/resources/unsupported-segment-api.raml") }
+        assertTrue(error.message!!.contains("Unsupported path segment \"{name}.json\""), error.message)
+    }
+
+    /* Two actions which end up with the same file name (src/test/resources/duplicate-action-api.raml: one renamed by
+    ACTION_NAMES, one named so by its path) stop the generation, like two CRUD commands do.
+     */
+    @Test
+    fun failsWhenTwoActionsGenerateTheSameFile() {
+        val error = assertThrows(IllegalStateException::class.java) { renderAll("src/test/resources/duplicate-action-api.raml") }
+        assertTrue(error.message!!.contains("customers/get-search-indexing-status.ts"), error.message)
     }
 
     /* Two methods that would write the same file (src/test/resources/duplicate-api.raml has `carts` in both as-associate
@@ -93,6 +268,20 @@ class TestCodeGenerator {
         generate(Paths.get(spec), outputFolder)
         println("Generated files are in $outputFolder")
     }
+
+    // Calls the renderer directly for every method: the framework (CoreCodeGenerator) catches errors and only logs them
+    private fun renderAll(spec: String) {
+        val api = RamlApiProvider(Paths.get(spec)).api
+        val renderer = CommandRenderer()
+        api.allContainedResources.flatMap { it.methods }.forEach { renderer.render(it) }
+    }
+
+    private fun generatedFiles(outputFolder: Path): List<String> =
+        outputFolder.toFile().walk()
+            .filter { it.isFile }
+            .map { it.relativeTo(outputFolder.toFile()).invariantSeparatorsPath }
+            .sorted()
+            .toList()
 
     private fun generate(spec: Path, outputFolder: Path): Path {
         val config = CodeGeneratorConfig(basePackageName = "", outputFolder = outputFolder)

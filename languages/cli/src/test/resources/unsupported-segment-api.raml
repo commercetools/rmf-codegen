@@ -1,0 +1,15 @@
+#%RAML 1.0
+---
+title: unsupported path segment test api
+# Not from the real spec: {name}.json is neither a name, a {variable} nor a name={variable}, so no action name can be made from it.
+mediaType: application/json
+
+/{projectKey}:
+  uriParameters:
+    projectKey: string
+  /zones:
+    get:
+    /files/{name}.json:
+      uriParameters:
+        name: string
+      get:

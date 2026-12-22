@@ -1,0 +1,18 @@
+#%RAML 1.0
+---
+title: action descriptions test api
+mediaType: application/json
+types:
+  CategoryRebuild: object
+
+/{projectKey}:
+  uriParameters:
+    projectKey: string
+  /categories:
+    get:
+    /key={key}/rebuild:
+      uriParameters:
+        key: string
+      post:
+        body:
+          type: CategoryRebuild
