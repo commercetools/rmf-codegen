@@ -14,6 +14,7 @@ import io.vrap.rmf.raml.model.types.IntegerType
 import io.vrap.rmf.raml.model.types.NumberInstance
 import io.vrap.rmf.raml.model.types.NumberType
 import io.vrap.rmf.raml.model.types.QueryParameter
+import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 
 /* Generates one CLI command file per API method, for the `sphere` topic.
@@ -25,7 +26,8 @@ import java.util.concurrent.ConcurrentHashMap
  - Actions: every other method below a collection, e.g. POST /carts/replicate (carts/replicate.ts) or
    GET /products/{ID}/product-selections (products/list-product-selections.ts), get an "operation" command with the full path.
    Scoped resources get their actions too (in-store/carts/replicate.ts).
- Not handled yet: nested resources (e.g. /orders/edits), custom-objects and the project endpoint itself.
+ - Nested resources: a collection below a collection (/orders/edits) gets its CRUD and actions in a sub-folder (orders/edits/get.ts).
+ Not handled yet: custom-objects and the project endpoint.
  */
 
 class CommandRenderer : MethodRenderer {
@@ -33,6 +35,8 @@ class CommandRenderer : MethodRenderer {
     private val generatedPaths: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private val actionsByCollection = ConcurrentHashMap<Resource, List<Action>>()
+
+    private val collections = ConcurrentHashMap<Resource, Optional<Resource>>()
 
     override fun render(type: Method): TemplateFile {
         val resource = type.resource()
@@ -44,7 +48,9 @@ class CommandRenderer : MethodRenderer {
         val scope = scopeOf(collection)
         val name = nameOf(collection)
 
-        val verb = verbOf(type.methodName, isItem = resource != collection) ?: return noFile()
+        if (type.methodName in IGNORED_METHODS) return noFile()
+        val verb = verbOf(type.methodName, isItem = resource != collection)
+            ?: error("Unsupported method ${type.methodName.uppercase()} on ${resource.fullUri.template}")
         val identifier = identifierOf(collection)
 
         // The key= (or order-number=, ...) method has no file of its own, it adds `--key` (or `--order-number`, ...) to the {ID} command
@@ -55,7 +61,7 @@ class CommandRenderer : MethodRenderer {
             name = name,
             verb = verb,
             identifier = if (identifierMethod != null) identifier?.name else null,
-            scope = scope?.let { it to collection.parent()!! },
+            scope = scope?.let { it to scopeResourceOf(collection) },
             queryParameters = type.queryParameters + (identifierMethod?.queryParameters ?: emptyList()),
         )
     }
@@ -103,32 +109,57 @@ class CommandRenderer : MethodRenderer {
     private data class Scope(val topic: String, val path: String)
 
     private fun scopeOf(collection: Resource): Scope? =
-        SCOPES.firstOrNull { it.path == collection.parent()?.fullUri?.template }
+        SCOPES.firstOrNull { it.path == scopeResourceOf(collection).fullUri.template }
 
+    // A nested collection is generated only if its parent is (no me/carts)
     private fun isGenerated(collection: Resource): Boolean =
         collection.methods.isNotEmpty() &&
-            nameOf(collection) !in (if (scopeOf(collection) == null) NOT_GENERATED else NOT_GENERATED_IN_SCOPES)
+            nameOf(collection) !in (if (scopeOf(collection) == null) NOT_GENERATED else NOT_GENERATED_IN_SCOPES) &&
+            (parentCollectionOf(collection)?.let { isGenerated(it) } ?: true)
 
-    private fun nameOf(collection: Resource): String = collection.relativeUri.template.removePrefix("/")
+    // 'categories', 'orders/edits'
+    private fun nameOf(collection: Resource): String {
+        val segment = collection.relativeUri.template.removePrefix("/")
+        return parentCollectionOf(collection)?.let { "${nameOf(it)}/$segment" } ?: segment
+    }
 
-    /* Finds the top-level resource a resource belongs to:
+    private fun parentCollectionOf(collection: Resource): Resource? =
+        collection.parent()?.takeIf { collectionOf(it) == it }
+
+    private fun scopeResourceOf(collection: Resource): Resource =
+        parentCollectionOf(collection)?.let { scopeResourceOf(it) } ?: collection.parent()!!
+
+    /* Finds the collection a resource belongs to:
     /{projectKey}/categories -> itself
     /{projectKey}/categories/{ID} -> /{projectKey}/categories
     /{projectKey}/categories/key={key} -> /{projectKey}/categories
     /{projectKey}/orders/order-number={orderNumber} -> /{projectKey}/orders
     /{projectKey}/in-store/key={storeKey}/carts/{ID} -> /{projectKey}/in-store/key={storeKey}/carts
-    Returns null for anything else (actions and nested resources), see actionCommand
+    /{projectKey}/orders/edits/{ID} -> /{projectKey}/orders/edits
+    Returns null for anything else (actions), see actionCommand
     */
     private fun collectionOf(resource: Resource): Resource? {
+        collections[resource]?.let { return it.orElse(null) }
+        return findCollection(resource).also { collections[resource] = Optional.ofNullable(it) }
+    }
+
+    private fun findCollection(resource: Resource): Resource? {
         val parent = resource.parent() ?: return null
         val parentIsProjectOrScope = parent.fullUri.template == PROJECT || SCOPES.any { it.path == parent.fullUri.template }
         if (parentIsProjectOrScope && STATIC_SEGMENT.matches(resource.relativeUri.template)) {
             return resource
         }
         val parentIsCollection = collectionOf(parent) == parent
+        if (parentIsCollection && isNestedCollection(resource)) return resource
         val isItem = resource.relativeUri.template == BY_ID || resource == identifierOf(parent)?.resource
         return if (parentIsCollection && isItem) parent else null
     }
+
+    // A static segment with a GET or POST and an {ID} URL with a GET; without the {ID} URL its URLs stay actions of the parent
+    private fun isNestedCollection(resource: Resource): Boolean =
+        STATIC_SEGMENT.matches(resource.relativeUri.template) &&
+            (resource.method("get") != null || resource.method("post") != null) &&
+            resource.resources.any { it.relativeUri.template == BY_ID && it.method("get") != null }
 
     // The other way to address one item, besides its ID
     private data class Identifier(val name: String, val resource: Resource)
@@ -176,7 +207,7 @@ class CommandRenderer : MethodRenderer {
         val action = actionsByCollection.computeIfAbsent(collection) { findActions(it) }
             .firstOrNull { it.method == method } ?: return null
 
-        val scopeResource = collection.parent()!!
+        val scopeResource = scopeResourceOf(collection)
         val thing = singular(displayName(nameOf(collection)))
         val items = action.targets.filter { it.selector != null }.sortedBy { if (it.selector == "id") 0 else 1 }
         val targets = items.map {
@@ -204,7 +235,7 @@ class CommandRenderer : MethodRenderer {
         return commandFile(relativePath, "makeSphereOperationCommand", "common/crud/operation.js", config)
     }
 
-    // The closest resource above which is a collection: /{projectKey}/carts/customer-id={customerId}/merge -> /{projectKey}/carts
+    // The closest collection above: /carts/customer-id={customerId}/merge -> /carts, /orders/edits/{ID}/apply -> /orders/edits
     private fun topCollectionOf(resource: Resource): Resource? =
         generateSequence(resource.parent()) { it.parent() }.firstOrNull { collectionOf(it) == it }
 
@@ -218,10 +249,9 @@ class CommandRenderer : MethodRenderer {
         val ordered = mutableListOf<Resource>()
         fun visit(r: Resource) { ordered += r; r.resources.forEach { visit(it) } }
         collection.resources.forEach { visit(it) }
-        val byPath = ordered.associateBy { it.fullUri.template }
 
         val identifier = identifierOf(collection)?.name
-        val nested = nestedResourcesOf(collectionPath, byPath)
+        val nested = collection.resources.filter { isNestedCollection(it) }.map { it.relativeUri.template.removePrefix("/") }.toSet()
         val groups = LinkedHashMap<String, Action>()
 
         for (resource in ordered) {
@@ -272,7 +302,7 @@ class CommandRenderer : MethodRenderer {
         }
 
         val actions = disambiguate(groups.values.toList())
-        val scopePath = collection.parent()!!.fullUri.template
+        val scopePath = scopeResourceOf(collection).fullUri.template
         for (action in actions) {
             val override = action.targets.firstNotNullOfOrNull { ACTION_NAMES["${action.httpMethod} ${it.path.removePrefix(scopePath)}"] }
             action.name = override ?: action.name
@@ -309,22 +339,6 @@ class CommandRenderer : MethodRenderer {
         }
         return actions
     }
-
-    /* Sub-collections with CRUD of their own, e.g. edits below orders (/orders/edits, /orders/edits/{ID}), aren't
-     actions of the parent (and aren't generated yet). */
-    private fun nestedResourcesOf(collectionPath: String, byPath: Map<String, Resource>): Set<String> =
-        byPath.keys.map { it.removePrefix("$collectionPath/").split("/").first() }
-            .filter { STATIC_NAME.matches(it) }
-            .toSortedSet()
-            .filter { segment ->
-                val child = byPath["$collectionPath/$segment"]?.takeIf { it.methods.isNotEmpty() } ?: return@filter false
-                val hasListOrCreate = child.method("get") != null || child.method("post") != null
-                val byId = byPath["$collectionPath/$segment$BY_ID"]
-                val byIdentifier = identifierOf(child)?.resource
-                val hasGet = byId?.method("get") != null || byIdentifier?.method("get") != null
-                hasListOrCreate && hasGet
-            }
-            .toSet()
 
     // Methods uploading a file (e.g. POST /products/{ID}/images) don't get a command
     private fun hasJsonOrNoBody(method: Method): Boolean =
@@ -383,9 +397,12 @@ class CommandRenderer : MethodRenderer {
     private fun Resource.method(name: String): Method? =
         methods.firstOrNull { it.methodName == name }
 
-    // 'categories' -> 'Categories', 'tax-categories' -> 'Tax Categories'
-    private fun displayName(name: String): String =
-        DISPLAY_NAMES[name] ?: name.split("-").joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+    // 'tax-categories' -> 'Tax Categories', 'orders/edits' -> 'Order Edits', 'orders/edits/previews' -> 'Order Edit Previews'
+    private fun displayName(name: String): String {
+        DISPLAY_NAMES[name]?.let { return it }
+        val title = name.substringAfterLast("/").split("-").joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+        return if ("/" in name) "${singular(displayName(name.substringBeforeLast("/")))} $title" else title
+    }
 
     // 'Business Units' -> 'Business Unit', 'Inventory Entries' -> 'Inventory Entry'
     private fun singular(name: String): String =
@@ -422,6 +439,8 @@ class CommandRenderer : MethodRenderer {
         private val ITEM_VERBS = mapOf("get" to "get", "post" to "update", "delete" to "delete")
         private val CRUD_VERBS = setOf("list", "get", "create", "update", "delete")
         private val ACTION_METHODS = listOf("get", "post", "put", "delete")
+        // HEAD (existence checks) on collections and items gets no command
+        private val IGNORED_METHODS = setOf("head")
 
         // Queries parameters the CLI's factories already add themselves and don't need to be generated
         private val HANDLED_BY_FACTORY = mapOf(

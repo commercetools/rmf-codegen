@@ -1,0 +1,19 @@
+#%RAML 1.0
+---
+title: method without a CLI command test api
+mediaType: application/json
+
+/{projectKey}:
+  uriParameters:
+    projectKey: string
+  /orders:
+    get:
+    head:
+    /edits:
+      get:
+      put:
+      /{ID}:
+        uriParameters:
+          ID: string
+        get:
+        head:

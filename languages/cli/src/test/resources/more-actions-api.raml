@@ -9,7 +9,6 @@ title: more actions test api
 #   POST   /orders/recalculate                                          no body, and a query parameter named like a CLI flag (debug)
 #   POST   /as-associate/{associateId}/orders/quotes                    the as-associate scope without a business unit
 # Methods which must not get an action command:
-#   /payments/sessions/...                  a nested resource found by its key= URL (no {ID})
 #   POST /me/replicate                      `me` isn't generated
 #   POST /in-store/key={storeKey}/me/carts/replicate   `me` isn't generated inside scopes
 #   POST /quotes/replicate                  its collection has no methods
@@ -64,16 +63,6 @@ types:
       post:
         queryParameters:
           debug?: boolean
-  /payments:
-    get:
-    /sessions:
-      get:
-      /key={key}:
-        uriParameters:
-          key: string
-        get:
-        /confirm:
-          post:
   /me:
     get:
     /replicate:
