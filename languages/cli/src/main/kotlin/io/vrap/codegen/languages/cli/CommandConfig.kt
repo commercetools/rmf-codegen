@@ -17,7 +17,6 @@ object CommandConfig {
     private const val PRINT_WIDTH = 100
     private const val INDENT = "  "
 
-    /* The lines of the top-level object's properties, each starting with two spaces */
     fun render(config: Obj): String =
         config.entries.flatMap { (key, value) -> property(key, value, INDENT) }.joinToString("\n")
 
