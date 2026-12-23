@@ -17,13 +17,8 @@ class TestCodeGenerator {
 
     @Test
     fun generatesCategoriesCommands(@TempDir outputFolder: Path) {
-        val outputFolder = generate(Paths.get("src/test/resources/categories-api.raml"), outputFolder)
-
-        for (verb in listOf("list", "get", "create", "update", "delete")) {
-            val expected = Paths.get("src/test/resources/expected/categories/$verb.ts").toFile().readText()
-            val actual = outputFolder.resolve("categories/$verb.ts").toFile().readText()
-            assertEquals(expected, actual, "categories/$verb.ts")
-        }
+        generate(Paths.get("src/test/resources/categories-api.raml"), outputFolder)
+        assertMatchesExpected(outputFolder, listOf("list", "get", "create", "update", "delete").map { "categories/$it.ts" })
     }
 
     @Test
@@ -47,11 +42,7 @@ class TestCodeGenerator {
 
         assertEquals(expectedFiles.sorted(), generatedFiles(outputFolder), "generated files")
 
-        for (file in expectedFiles) {
-            val expected = Paths.get("src/test/resources/expected/$file").toFile().readText()
-            val actual = outputFolder.resolve(file).toFile().readText()
-            assertEquals(expected, actual, file)
-        }
+        assertMatchesExpected(outputFolder, expectedFiles)
     }
 
     @Test
@@ -77,11 +68,7 @@ class TestCodeGenerator {
 
         assertEquals((actionFiles + listFiles).sorted(), generatedFiles(outputFolder), "generated files")
 
-        for (file in actionFiles) {
-            val expected = Paths.get("src/test/resources/expected/$file").toFile().readText()
-            val actual = outputFolder.resolve(file).toFile().readText()
-            assertEquals(expected, actual, file)
-        }
+        assertMatchesExpected(outputFolder, actionFiles)
     }
 
     @Test
@@ -210,11 +197,7 @@ class TestCodeGenerator {
 
         assertEquals((cliFiles + otherFiles).sorted(), generatedFiles(outputFolder), "generated files")
 
-        for (file in cliFiles) {
-            val expected = Paths.get("src/test/resources/expected/$file").toFile().readText()
-            val actual = outputFolder.resolve(file).toFile().readText()
-            assertEquals(expected, actual, file)
-        }
+        assertMatchesExpected(outputFolder, cliFiles)
 
         val expected = mapOf(
             "orders/edits/previews/get.ts" to """
@@ -304,29 +287,30 @@ class TestCodeGenerator {
 
     @Test
     fun failsWhenTwoMethodsGenerateTheSameFile() {
-        val api = RamlApiProvider(Paths.get("src/test/resources/duplicate-api.raml")).api
-        val renderer = CommandRenderer()
-        val methods = api.allContainedResources.flatMap { it.methods }
-
-        val error = assertThrows(IllegalStateException::class.java) {
-            methods.forEach { renderer.render(it) }
-        }
+        val error = assertThrows(IllegalStateException::class.java) { renderAll("src/test/resources/duplicate-api.raml") }
         assertTrue(error.message!!.contains("as-associate/carts/list.ts"), error.message)
     }
 
     @Test
     fun generatesFromRealSpec() {
         val spec = System.getenv("TEST_RAML_FILE") ?: return
-        val outputFolder = Files.createTempDirectory("cli-codegen")   // a new folder every run
+        val outputFolder = Files.createTempDirectory("cli-codegen")
         generate(Paths.get(spec), outputFolder)
         println("Generated files are in $outputFolder")
     }
 
-    // Calls the renderer directly for every method: the framework (CoreCodeGenerator) catches errors and only logs them
+    // Called directly because the framework (CoreCodeGenerator) catches errors and only logs them
     private fun renderAll(spec: String) {
         val api = RamlApiProvider(Paths.get(spec)).api
         val renderer = CommandRenderer()
         api.allContainedResources.flatMap { it.methods }.forEach { renderer.render(it) }
+    }
+
+    private fun assertMatchesExpected(outputFolder: Path, files: List<String>) {
+        for (file in files) {
+            val expected = Paths.get("src/test/resources/expected/$file").toFile().readText()
+            assertEquals(expected, outputFolder.resolve(file).toFile().readText(), file)
+        }
     }
 
     private fun generatedFiles(outputFolder: Path): List<String> =
