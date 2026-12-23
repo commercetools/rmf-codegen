@@ -262,6 +262,12 @@ class TestCodeGenerator {
     }
 
     @Test
+    fun generatesUnversionedDeleteWithoutVersionParameter(@TempDir outputFolder: Path) {
+        generate(Paths.get("src/test/resources/api-clients-api.raml"), outputFolder)
+        assertMatchesExpected(outputFolder, listOf("api-clients/delete.ts"))
+    }
+
+    @Test
     fun failsOnAMethodWithoutACommand() {
         val error = assertThrows(IllegalStateException::class.java) { renderAll("src/test/resources/unsupported-method-api.raml") }
         assertTrue(error.message!!.contains("Unsupported method PUT on /{projectKey}/orders/edits"), error.message)

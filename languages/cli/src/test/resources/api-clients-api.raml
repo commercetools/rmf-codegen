@@ -1,0 +1,19 @@
+#%RAML 1.0
+---
+title: api clients test api
+mediaType: application/json
+
+/{projectKey}:
+  uriParameters:
+    projectKey: string
+  /api-clients:
+    get:
+    post:
+      body:
+        application/json:
+          type: object
+    /{ID}:
+      uriParameters:
+        ID: string
+      get:
+      delete:
